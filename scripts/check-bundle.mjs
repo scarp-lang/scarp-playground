@@ -26,7 +26,7 @@ process.stdout.write('Browser JS bundle (raw/gzip): ' + JSON.stringify(report) +
 // This is a build size guard, not a simulated network performance benchmark.
 const shell = measurements.find(({ name }) => /^index-[\w-]+\.js$/.test(name));
 if (!shell || shell.bytes > 400_000) {
-  process.stderr.write('Initial React shell exceeds 400 KiB or is missing.\n');
+  process.stderr.write('Initial React shell exceeds 400,000 bytes or is missing.\n');
   process.exitCode = 1;
 }
 if (extras.length) {
@@ -54,7 +54,7 @@ if (initialBytes > 400_000) {
   process.stderr.write('Initial static JavaScript closure exceeds 400,000 bytes.\n');
   process.exitCode = 1;
 }
-for (const component of ['ExampleBrowser', 'SourceExplorer', 'ModuleGraphPanel', 'FolderMovePanel', 'SourceFolderPreview', 'ProjectLibraryPanel', 'TestCasePanel', 'ChallengePanel']) {
+for (const component of ['ExampleBrowser', 'SourceExplorer', 'ModuleGraphPanel', 'FolderMovePanel', 'SourceFolderPreview', 'ProjectLibraryPanel', 'TestCasePanel', 'ChallengePanel', 'QuickOpenFiles', 'BrowserRunDetails']) {
   const key = 'src/' + component + '.tsx';
   if (!manifest[key]?.isDynamicEntry || initial.has(key)) {
     process.stderr.write('Optional workspace tool must remain a dynamic entry: ' + component + '\n');

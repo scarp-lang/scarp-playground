@@ -48,7 +48,7 @@ import { diagnosticNavigationPosition, sourceLocationToEditorRange } from './dia
 import { ExecutionScope, type ActiveExecution } from './runner/execution-scope';
 import type { DiagnosticLocation, RunResult } from './runner/types';
 import { describeBrowserRun, type BrowserRunStats } from './runner/browser-stats';
-import { BrowserRunDetails } from './BrowserRunDetails';
+const BrowserRunDetails = lazy(() => import('./BrowserRunDetails').then(module => ({ default: module.BrowserRunDetails })));
 import type { RunHistoryEntry } from './run-history';
 import type { CapturedRun } from './run-to-test-case';
 import type { OutputBaseline } from './output-baseline';
@@ -71,7 +71,7 @@ import { createSourceArchive, sourceArchiveProblem, parseSourceArchive, MAX_SOUR
 import { previewSourceImport } from './source-import';
 import { decodeSourceFolder, MAX_FOLDER_SELECTION_ENTRIES, planFolderSelection } from './source-folder';
 const SourceFolderPreview = lazy(() => import('./SourceFolderPreview').then(module => ({ default: module.SourceFolderPreview })));
-import { QuickOpenFiles } from './QuickOpenFiles';
+const QuickOpenFiles = lazy(() => import('./QuickOpenFiles').then(module => ({ default: module.QuickOpenFiles })));
 import type { WorkspaceCommand } from './command-palette';
 const CommandPalette = lazy(() => import('./CommandPalette').then(module => ({ default: module.CommandPalette })));
 import { quickOpenPosition } from './quick-open';
@@ -1984,7 +1984,7 @@ export function App() {
             command.invoke();
           }} />
       </Suspense>}
-      {quickOpen && (
+      {quickOpen && <Suspense fallback={<p role="status">Loading Quick Open…</p>}>
         <QuickOpenFiles key={quickOpenPrefill === ':' ? 'go-to-line' : 'quick-open'}
           paths={files} entry={workspace.entry} activeFile={activeFile}
           initialQuery={quickOpenPrefill}
@@ -2004,7 +2004,7 @@ export function App() {
             }
             setQuickOpen(false);
           }} />
-      )}
+      </Suspense>}
       <header className="topbar">
         <div className="brand" aria-label="Scarp Playground">
           <div className="brand-mark" aria-hidden="true">S</div>
@@ -2983,7 +2983,9 @@ export function App() {
                 </>
               )}
             </div>
-            <BrowserRunDetails stats={result?.browserStats ?? null} />
+            <Suspense fallback={<p className="terminal-muted" role="status">Loading browser execution details…</p>}>
+              <BrowserRunDetails stats={result?.browserStats ?? null} />
+            </Suspense>
           </section>
           {notice && <div className="notice" role="status">{notice}<button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice">×</button></div>}
           <p className="disclaimer">Experimental preview · Browser execution has work and output limits. Do not use for untrusted high-risk code or sensitive secrets. {savingLocally && 'Opt-in local autosave is active: code is stored unencrypted in this browser profile.'}</p>
