@@ -1,11 +1,11 @@
 import type { CompilerDiagnostic, DiagnosticLocation, RunResult } from './types';
+import { isUtf8Text, measureUtf8 } from '../utf8';
 
 /** Independent browser-side ceilings for replies from the native WASM bridge. */
 export const MAX_COMPILER_JSON_CHARS = 8 * 1024 * 1024;
 export const MAX_OUTPUT_BYTES = 1024 * 1024;
 export const MAX_DIAGNOSTIC_BYTES = 128 * 1024;
 
-const encoder = new TextEncoder();
 const protocolFailure = (): RunResult => ({
   ok: false,
   stdout: '',
@@ -18,9 +18,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function boundedText(value: unknown, limit: number): value is string {
-  return typeof value === 'string' &&
-    value.length <= limit &&
-    encoder.encode(value).byteLength <= limit;
+  return typeof value === 'string' && isUtf8Text(value, limit);
 }
 
 function position(value: unknown): value is { line: number; column: number } {
@@ -32,9 +30,15 @@ function position(value: unknown): value is { line: number; column: number } {
 function location(value: unknown): value is DiagnosticLocation {
   if (!record(value) || !boundedText(value.path, 128) || !position(value.start) ||
       !position(value.end)) return false;
+  if (value.end.line < value.start.line ||
+      (value.end.line === value.start.line && value.end.column < value.start.column)) return false;
+  // Array.every skips holes in a structured-cloned sparse array. Validate
+  // both owned positions explicitly before projecting the tuple.
   if (value.span !== undefined &&
       (!Array.isArray(value.span) || value.span.length !== 2 ||
-       !value.span.every((n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0) ||
+       !Object.hasOwn(value.span, 0) || !Object.hasOwn(value.span, 1) ||
+       !Number.isSafeInteger(value.span[0]) || Number(value.span[0]) < 0 ||
+       !Number.isSafeInteger(value.span[1]) || Number(value.span[1]) < 0 ||
        value.span[0] > value.span[1])) return false;
   return true;
 }
@@ -98,10 +102,12 @@ function projectDiagnostic(value: CompilerDiagnostic): CompilerDiagnostic {
 /** Only validated, bounded responses may enter React/Monaco as compiler output. */
 export function validatedRunResult(value: unknown): RunResult | null {
   if (!record(value) || typeof value.ok !== 'boolean' ||
-      !boundedText(value.stdout, MAX_OUTPUT_BYTES) ||
-      !boundedText(value.stderr, MAX_OUTPUT_BYTES) ||
-      encoder.encode(value.stdout).byteLength + encoder.encode(value.stderr).byteLength >
-        MAX_OUTPUT_BYTES ||
+      typeof value.stdout !== 'string' || typeof value.stderr !== 'string') return null;
+  // Measure both streams without allocating encoded copies. A surrogate pair
+  // cannot straddle streams, and stderr only gets the remaining byte budget.
+  const stdout = measureUtf8(value.stdout, MAX_OUTPUT_BYTES);
+  if (!stdout.ok || !measureUtf8(value.stderr, MAX_OUTPUT_BYTES - stdout.bytes).ok) return null;
+  if (
       // Failed executions are atomic: never accept partial stdout/stderr.
       (!value.ok && (value.stdout !== '' || value.stderr !== '')) ||
       // A successful execution must not carry a contradictory error envelope.

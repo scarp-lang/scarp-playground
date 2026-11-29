@@ -292,11 +292,39 @@ describe('bounded textual review excerpt', () => {
     expect(text).toContain('comparison excerpt is truncated');
   });
 
-  it('caps long textual previews and does not export the entire source', () => {
-    const huge = '🙂'.repeat(7000);
+  it('caps long textual previews by UTF-8 bytes', () => {
+    const huge = '🙂'.repeat(9000);
     const report = compare(huge, 'short');
     const text = textFileComparison(report)!;
-    expect(text.length).toBeLessThanOrEqual(MAX_COMPARE_TEXT_BYTES + 500);
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(MAX_COMPARE_TEXT_BYTES);
+    expect(text).toContain('comparison excerpt is truncated');
+    expect(text).not.toContain('@@');
+  });
+
+  it('does not emit an incomplete changed row when only its removed half fits', () => {
+    const report = compare('a'.repeat(20_000), '🙂'.repeat(5_000));
+    const text = textFileComparison(report)!;
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(MAX_COMPARE_TEXT_BYTES);
+    expect(text).toContain('comparison excerpt is truncated');
+    expect(text).not.toContain('@@');
+    expect(text).not.toContain('-' + 'a'.repeat(20_000));
+  });
+
+  it('preserves complete earlier changed rows when a later pair exceeds the cap', () => {
+    const report = compare('before\n' + 'a'.repeat(20_000), 'after\n' + '🙂'.repeat(5_000));
+    const text = textFileComparison(report)!;
+    expect(text).toContain('-before\n+after');
+    expect(text).toContain('comparison excerpt is truncated');
+    expect(text).not.toContain('-' + 'a'.repeat(20_000));
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(MAX_COMPARE_TEXT_BYTES);
+  });
+
+  it('keeps a complete changed pair near the byte limit', () => {
+    const report = compare('a'.repeat(14_000), '🙂'.repeat(4_000));
+    const text = textFileComparison(report)!;
+    expect(text).toContain('-' + 'a'.repeat(14_000) + '\n+' + '🙂'.repeat(4_000));
+    expect(text).not.toContain('comparison excerpt is truncated');
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(MAX_COMPARE_TEXT_BYTES);
   });
 
   it('does not expose runtime input, compiler stdout or browser configuration', () => {

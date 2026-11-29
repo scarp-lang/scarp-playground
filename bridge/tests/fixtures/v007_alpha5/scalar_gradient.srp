@@ -1,0 +1,6 @@
+// Reuse one expression with new inputs. d(x*x + 3*x)/dx = 2*x + 3.
+var x = 1.0;
+repeat 3 as step {
+    print(value_grad(x, x * x + x * 3.0));
+    x = x + 1.0;
+}

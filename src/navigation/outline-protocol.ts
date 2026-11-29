@@ -1,4 +1,5 @@
 import { validPath, MAX_FILE_BYTES } from '../workspace';
+import { isUtf8Text } from '../utf8';
 
 export const MAX_OUTLINE_ENTRIES = 256;
 const MAX_OUTLINE_JSON_CHARS = 256 * 1024;
@@ -39,8 +40,7 @@ function integer(value: unknown, min: number, max: number): value is number {
 export function validatedOutlineResult(value: unknown): OutlineResult {
   if (!record(value) || typeof value.ok !== 'boolean') return invalidOutline();
   if (!value.ok) {
-    if (typeof value.error !== 'string' || value.error.length > MAX_FILE_BYTES ||
-        encoder.encode(value.error).byteLength > MAX_FILE_BYTES ||
+    if (typeof value.error !== 'string' || !isUtf8Text(value.error, MAX_FILE_BYTES) ||
         (value.code !== undefined && (typeof value.code !== 'string' || !/^E[0-9]{4}$/.test(value.code)))) {
       return invalidOutline();
     }
@@ -84,9 +84,8 @@ function scalarBytes(value: string): number {
  * in one ordered scan. A malformed or stale result never navigates. */
 export function locateOutline(result: OutlineResult, path: string, source: string): LocatedOutline {
   if (!result.ok) return result;
-  if (result.path !== path || source.length > MAX_FILE_BYTES) return invalidOutline() as LocatedOutline;
+  if (result.path !== path || !isUtf8Text(source, MAX_FILE_BYTES)) return invalidOutline() as LocatedOutline;
   const bytes = encoder.encode(source);
-  if (bytes.length > MAX_FILE_BYTES) return invalidOutline() as LocatedOutline;
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   try {
     for (const entry of result.entries) {

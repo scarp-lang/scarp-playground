@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { replaceExampleAfterEdit } from './support/example-switch';
 
 async function openComparison(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Commands', exact: true }).click();
@@ -23,11 +24,10 @@ test('pin a Run, execute changed source, then compare the two outputs', async ({
   await page.getByRole('button', { name: 'Close output comparison' }).click();
   // Loading a new example is an explicit user action; compare its result
   // with the previously pinned output without persisting either output.
-  await page.getByLabel('Find an example').fill('Variables');
-  await page.getByLabel('Choose an example').selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Load example' }).click();
+  await page.getByLabel('Find an example').fill('Bindings & arithmetic');
+  await replaceExampleAfterEdit(page, 'Bindings & arithmetic');
   await page.getByRole('button', { name: 'Run code' }).click();
-  await expect(page.locator('.stdout')).not.toHaveText('baseline\n', { timeout: 30_000 });
+  await expect(page.locator('.stdout')).toHaveText('Area:\n42\n', { timeout: 30_000 });
 
   const second = await openComparison(page);
   await second.getByRole('button', { name: 'Compare output against baseline' }).click();

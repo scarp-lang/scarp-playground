@@ -1,0 +1,7 @@
+// Reshaped views and previously queued output survive reassignment.
+var source: tensor<float, 2, 2> = [[2.0, 4.0], [6.0, 8.0]];
+bind view = tensor_reshape(source[1], 2, 1);
+print(view);
+source = [tensor: <float, 2, 2> [[1.0, 3.0], [5.0, 7.0]]];
+print(view, source[1]);
+print(tensor_sum(view), tensor_sum(source));

@@ -22,12 +22,14 @@ The [learning challenges](docs/learning-challenges.md) provide compiler-backed p
 | --- | --- |
 | Playground live website | Unreleased development preview from `main` |
 | Latest published Playground tag | **v0.0.2** (alpha pre-release) |
-| Scarp compiler | **v0.0.7-alpha.4** (published prerelease) |
-| Pinned compiler revision | `e620bdcb512fbe909b08f1b4cc625865e4cdf339` |
+| Scarp compiler | **v0.0.7-alpha.5** (published prerelease) |
+| Pinned compiler revision | `e36ad4164244742bdfea65465783e274686dacda` |
 | Execution mode | Browser Rust/WebAssembly in a disposable Web Worker |
 | Source format | UTF-8 .srp, in-memory imports relative to the file |
 | Native compilation | **Not supported** by this preview |
 | Backend execution service | **None** |
+
+The [v0.0.7-alpha.5 integration candidate](docs/compiler-v007-alpha5.md) adds source tensors, automatic differentiation, checked fixed-width integers and last-use retirement coverage. The published compiler is pinned, but browser support is not established until exact-head CI passes. Numerical allocations share the existing 2 MiB cumulative payload quota; the browser does not emit native executables or run file-backed BigInt CLI commands.
 
 The [v0.0.7-alpha.4 integration](docs/compiler-v007-alpha4.md) covers contextual nested generics, recursive calls, nested aggregate values and bounded BigInt operations in the interpreter. Native ELF64 and file-backed BigInt CLI operations remain host-only. Existing browser quotas are unchanged.
 

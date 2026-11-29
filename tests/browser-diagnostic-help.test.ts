@@ -37,8 +37,17 @@ describe('browser-specific compiler diagnostic guidance', () => {
       expect(browserDiagnosticHelp('E0087', mode)).toContain('compile-time limit');
       expect(browserDiagnosticHelp('E0087', mode)).toContain('does not identify');
     }
-    expect(browserDiagnosticHelp('E0088', 'verify')).toBeNull();
+    expect(browserDiagnosticHelp('E0088', 'verify')).toContain('65,536 cells');
     expect(browserDiagnosticHelp('e0086', 'verify')).toBeNull();
+  });
+
+  it('uses exact alpha.5 diagnostics and preserves browser quota guidance', () => {
+    expect(browserDiagnosticHelp('E0036', 'run')).toContain('tensors');
+    expect(browserDiagnosticHelp('E0088', 'verify')).toContain('eight axes');
+    expect(browserDiagnosticHelp('E0089', 'check')).toContain('nonnegative index');
+    expect(browserDiagnosticHelp('E0090', 'verify')).toContain('named float or tensor');
+    expect(browserDiagnosticHelp('E0091', 'run')).toContain('wider explicit integer type');
+    expect(browserDiagnosticHelp('e0091', 'run')).toBeNull();
   });
 
   it('uses fixed browser limits rather than suggesting native configuration changes', () => {

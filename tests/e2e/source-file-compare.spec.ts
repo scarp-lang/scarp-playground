@@ -63,8 +63,23 @@ test('source comparison offers navigation to both independent file buffers', asy
 test('comparison displays a bounded error for oversized diff matrix', async ({ page }) => {
   const left = 'a\n'.repeat(1700);
   const right = 'b\n'.repeat(1700);
-  await page.goto(link(left, right));
+  // The URL encoder intentionally refuses projects over 8,192 characters.
+  // Import the real portable project instead of accidentally testing Hello World.
+  await page.goto('./');
+  const project = {
+    format: 'scarp-playground-workspace', version: 1,
+    workspace: { entry: 'main.srp', files: { 'main.srp': left, 'lib/other.srp': right } },
+    activeFile: 'main.srp',
+  };
+  page.once('dialog', dialog => void dialog.accept());
+  await page.getByLabel('Import project JSON').setInputFiles({
+    name: 'large-diff.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project), 'utf8'),
+  });
+  await expect(page.locator('.notice')).toContainText('Imported');
   const panel = await openComparison(page);
+  await expect(panel.getByLabel('Left source')).toHaveValue('main.srp');
+  await expect(panel.getByLabel('Right source')).toHaveValue('lib/other.srp');
   await panel.getByRole('button', { name: 'Compare selected source files' }).click();
   await expect(panel.getByRole('alert')).toContainText('bounded diff matrix');
   await expect(panel.getByLabel('Source comparison hunks')).toHaveCount(0);

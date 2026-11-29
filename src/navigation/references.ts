@@ -1,4 +1,5 @@
 import { validPath, validateWorkspace, type Workspace } from '../workspace';
+import { isUtf8Text } from '../utf8';
 import type { CompilerDiagnostic } from '../runner/types';
 import { MAX_COMPILER_JSON_CHARS, decodeWorkerResult } from '../runner/protocol';
 import { invokeCompilerWorker, type WorkerSessionErrors } from '../runner/worker-session';
@@ -58,8 +59,8 @@ export function validatedReferencesResult(value: unknown): ReferenceResult {
   }
   const symbol = value.symbol;
   if (!record(symbol) || typeof symbol.name !== 'string' ||
-      symbol.name.length === 0 || symbol.name.length > 256 ||
-      typeof symbol.kind !== 'string' || symbol.kind.length > 32 ||
+      symbol.name.length === 0 || !isUtf8Text(symbol.name, 256) ||
+      typeof symbol.kind !== 'string' || !isUtf8Text(symbol.kind, 32) ||
       (value.declaration !== null && !range(value.declaration)) ||
       !Array.isArray(value.references) ||
       value.references.length > MAX_REFERENCE_RESULTS ||
@@ -68,7 +69,7 @@ export function validatedReferencesResult(value: unknown): ReferenceResult {
   for (const item of value.references) {
     if (!range(item) || !record(item)) return invalid();
     const kind: unknown = (item as unknown as Record<string, unknown>).kind;
-    if (typeof kind !== 'string' || kind.length > 32) return invalid();
+    if (typeof kind !== 'string' || !isUtf8Text(kind, 32)) return invalid();
     sites.push({
       ...projectRange(item), kind,
     });

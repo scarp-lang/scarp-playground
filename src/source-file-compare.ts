@@ -270,39 +270,45 @@ export function textFileComparison(report: FileComparison): string | null {
   ];
   const lines = [...header];
   const encoder = new TextEncoder();
+  const marker = '… comparison excerpt is truncated …';
+  // Reserve the marker in advance. A changed row is an indivisible pair;
+  // never export only its removed half, even at a multibyte UTF-8 boundary.
+  const markerBytes = encoder.encode(marker).byteLength + 1;
+  const contentLimit = MAX_COMPARE_TEXT_BYTES - markerBytes;
   let consumed = encoder.encode(lines.join('\n')).byteLength;
-  const add = (line: string): boolean => {
-    const size = encoder.encode(line).byteLength + 1;
-    if (consumed + size > MAX_COMPARE_TEXT_BYTES) return false;
+  const addGroup = (group: readonly string[]): boolean => {
+    let size = 0;
+    for (const line of group) size += encoder.encode(line).byteLength + 1;
+    if (consumed + size > contentLimit) return false;
     consumed += size;
-    lines.push(line);
+    lines.push(...group);
     return true;
   };
   let stopped = false;
   for (const hunk of report.hunks) {
-    if (!add('@@ -' + hunk.leftStart + ',' + hunk.leftCount +
-      ' +' + hunk.rightStart + ',' + hunk.rightCount + ' @@')) { stopped = true; break; }
+    const heading = '@@ -' + hunk.leftStart + ',' + hunk.leftCount +
+      ' +' + hunk.rightStart + ',' + hunk.rightCount + ' @@';
+    let first = true;
     for (const row of hunk.rows) {
       const before = row.leftText ?? '';
       const after = row.rightText ?? '';
-      if (row.kind === 'same' && !add(' ' + before) ||
-          row.kind === 'removed' && !add('-' + before) ||
-          row.kind === 'added' && !add('+' + after) ||
-          row.kind === 'changed' && (!add('-' + before) || !add('+' + after))) {
+      let group: string[];
+      switch (row.kind) {
+        case 'same': group = [' ' + before]; break;
+        case 'removed': group = ['-' + before]; break;
+        case 'added': group = ['+' + after]; break;
+        case 'changed': group = ['-' + before, '+' + after]; break;
+      }
+      // Commit the heading with its first complete row, not on its own.
+      if (first) group.unshift(heading);
+      if (!addGroup(group)) {
         stopped = true;
         break;
       }
+      first = false;
     }
     if (stopped) break;
   }
-  if (stopped || report.truncated) {
-    const marker = '… comparison excerpt is truncated …';
-    while (lines.length > header.length &&
-        consumed + encoder.encode(marker).byteLength + 1 > MAX_COMPARE_TEXT_BYTES) {
-      const previous = lines.pop()!;
-      consumed -= encoder.encode(previous).byteLength + 1;
-    }
-    add(marker);
-  }
+  if (stopped || report.truncated) lines.push(marker);
   return lines.join('\n');
 }

@@ -18,7 +18,7 @@ async function openSelectiveReplace(page: import('@playwright/test').Page) {
   await palette.getByRole('combobox', { name: 'Search commands' })
     .fill('Selective replace');
   await palette.getByRole('option', { name: /Selective replace/ }).click();
-  const panel = page.getByRole('region', { name: 'Selective replace' });
+  const panel = page.getByRole('region', { name: 'Selective replace', exact: true });
   await expect(panel).toBeVisible();
   return panel;
 }

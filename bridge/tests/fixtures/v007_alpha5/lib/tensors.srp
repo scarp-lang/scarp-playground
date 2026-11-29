@@ -1,0 +1,3 @@
+pub pure funcra offset(x: tensor<float, 2>) -> tensor<float, 2> {
+    return x + [tensor: <float> 1.0];
+}
