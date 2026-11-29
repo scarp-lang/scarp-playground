@@ -12,6 +12,7 @@ const limits = [
   ['Worker deadline', RUN_TIMEOUT_MS / 1000 + ' seconds'],
   ['Interpreter steps', '200,000'],
   ['Print statements', '1,000'],
+  ['Cumulative numerical payload (vectors, tiles, tensors)', '2 MiB'],
   ['BigInt decimal digits', '2,048'],
   ['BigInt limb reservations', '256 KiB'],
 ] as const;

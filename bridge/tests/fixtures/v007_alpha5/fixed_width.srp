@@ -1,0 +1,7 @@
+// Explicit conversion preserves exact 128-bit values without JavaScript Number.
+bind max = to_u128(bigint("340282366920938463463374607431768211455"));
+bind min = to_i128(bigint("-170141183460469231731687303715884105728"));
+print(max, min);
+print(max / to_u128(3), max % to_u128(3));
+print(min >> 127, min >>> 127);
+print(wrapping_add(to_u8(255), to_u8(1)), saturating_add(to_u8(255), to_u8(1)));

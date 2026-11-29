@@ -1,4 +1,4 @@
-//! Browser bridge to the real Scarp interpreter, pinned to published v0.0.7-alpha.4.
+//! Browser bridge to the real Scarp interpreter, pinned to published v0.0.7-alpha.5.
 use scarp::modules::{self, symbols::IndexLimits, MemorySourceLoader, ModuleLimits, ModuleRunError};
 use scarp::{ExecutionLimits, ExecutionOptions, InputLimits};
 use serde::Deserialize;
@@ -669,6 +669,8 @@ mod v007_alpha2;
 mod v007_alpha3;
 #[cfg(test)]
 mod v007_alpha4;
+#[cfg(test)]
+mod v007_alpha5;
 
 #[cfg(test)]
 mod bigint_capacity;

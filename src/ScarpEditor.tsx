@@ -39,6 +39,16 @@ monaco.languages.setMonarchTokensProvider('scarp', {
     'bind', 'var', 'funcra', 'pure', 'pub', 'return', 'if', 'elif', 'else', 'while',
     'repeat', 'as', 'break', 'continue', 'import', 'and', 'or', 'not', 'true',
     'false', 'assert', 'integer', 'float', 'boolean', 'string', 'unit', 'vector', 'tile',
+    'tensor', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'i64', 'u64', 'i128', 'u128',
+    'isize', 'usize', 'Integral', 'Bitwise', 'Numeric', 'Comparable',
+    'to_i8', 'to_u8', 'to_i16', 'to_u16', 'to_i32', 'to_u32', 'to_i64', 'to_u64',
+    'to_i128', 'to_u128', 'to_isize', 'to_usize', 'to_integer',
+    'wrapping_add', 'wrapping_sub', 'wrapping_mul', 'saturating_add', 'saturating_sub', 'saturating_mul',
+    'overflowing_add', 'overflowing_sub', 'overflowing_mul',
+    'matmul', 'tensor_sum', 'tensor_sum_axis', 'tensor_reshape', 'tensor_transpose',
+    'tensor_broadcast', 'tensor_concat', 'tensor_item', 'tensor_square', 'tensor_value_grad',
+    'tensor_sgd', 'tensor_tanh', 'tensor_sigmoid', 'tensor_sigmoid_backward',
+    'tensor_tanh_backward', 'tensor_matmul_backward', 'value_grad', 'scalar_square', 'scalar_exp',
     'needs', 'ensures', 'tuple', 'bigint', 'bigint_from_integer',
     'bigint_to_integer', 'bigint_abs', 'read_line', 'text_to_integer', 'text_to_float',
     'integer_to_text', 'float_to_text', 'text_trim', 'text_replace',
@@ -103,6 +113,7 @@ interface Props {
   dark: boolean;
   diagnostic: CompilerDiagnostic | null | undefined;
   onChange: (path: string, source: string) => void;
+  onCursorMove?: (path: string, line: number, column: number) => void;
   onNavigate: (path: string, line: number, column: number, source: string) => void;
   onFindReferences: (path: string, line: number, column: number, source: string) => void;
   onRename: (path: string, line: number, column: number, source: string) => void;
@@ -116,7 +127,7 @@ interface Props {
   selectedReferenceIndex: number;
 }
 
-export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigate, onFindReferences, navigationTarget, navigationTrigger, referenceTrigger, renameTrigger, commentTrigger, wordWrap, referenceSites, selectedReferenceIndex, onRename }: Props) {
+export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigate, onFindReferences, navigationTarget, navigationTrigger, referenceTrigger, renameTrigger, commentTrigger, wordWrap, referenceSites, selectedReferenceIndex, onRename, onCursorMove }: Props) {
   const container = useRef<HTMLDivElement | null>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const models = useRef(new Map<string, monaco.editor.ITextModel>());
@@ -127,6 +138,8 @@ export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigat
   filesRef.current = files;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onCursorMoveRef = useRef(onCursorMove);
+  onCursorMoveRef.current = onCursorMove;
   const lastNavigationTrigger = useRef(navigationTrigger);
   const lastReferenceTrigger = useRef(referenceTrigger);
   const lastRenameTrigger = useRef(renameTrigger);
@@ -217,6 +230,13 @@ export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigat
         };
       },
     });
+    const cursorListener = instance.onDidChangeCursorPosition(event => {
+      onCursorMoveRef.current?.(activePath.current, event.position.lineNumber, event.position.column);
+    });
+    const initialPosition = instance.getPosition();
+    if (initialPosition) onCursorMoveRef.current?.(
+      activePath.current, initialPosition.lineNumber, initialPosition.column,
+    );
     const listener = instance.onDidChangeModelContent(() => {
       // Immediately hide stale symbol locations before React commits the edit.
       referenceDecorations.current?.clear();
@@ -225,6 +245,7 @@ export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigat
     });
     return () => {
       listener.dispose();
+      cursorListener.dispose();
       completionProvider.dispose();
       referenceDecorations.current?.clear();
       referenceDecorations.current = null;
@@ -265,6 +286,8 @@ export function ScarpEditor({ path, files, dark, diagnostic, onChange, onNavigat
       if (saved) instance.restoreViewState(saved);
     }
     activePath.current = path;
+    const position = instance.getPosition();
+    if (position) onCursorMoveRef.current?.(path, position.lineNumber, position.column);
 
     // Removed workspaces/modules must not leave Monaco models or decorations alive.
     for (const [file, model] of models.current) {

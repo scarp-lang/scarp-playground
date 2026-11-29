@@ -1,0 +1,4 @@
+import "lib/tensors.srp" as tensors;
+bind input: tensor<float, 2> = [2.0, 4.0];
+print(tensors.offset(input));
+print(input);

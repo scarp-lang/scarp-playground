@@ -52,8 +52,8 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "scarp"
-version = "0.0.7-alpha.4"
-source = "git+https://github.com/scarp-lang/scarp?rev=e620bdcb512fbe909b08f1b4cc625865e4cdf339#e620bdcb512fbe909b08f1b4cc625865e4cdf339"
+version = "0.0.7-alpha.5"
+source = "git+https://github.com/scarp-lang/scarp?rev=e36ad4164244742bdfea65465783e274686dacda#e36ad4164244742bdfea65465783e274686dacda"
 
 [[package]]
 name = "scarp-playground-wasm"

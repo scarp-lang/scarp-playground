@@ -1,8 +1,13 @@
 import { validatedRunResult } from '../runner/protocol';
+import { measureUtf8 } from '../utf8';
 import type { CompilerDiagnostic } from '../runner/types';
 import { MAX_FILES, MAX_FILE_BYTES, validPath, validateWorkspace, type Workspace } from '../workspace';
 
-const MAX_JSON_CHARS = 512 * 1024 + 128;
+// The Rust bridge caps serialized inspection metadata at 512 KiB. The
+// main-thread structured-clone boundary needs an independent cumulative
+// payload guard because it can bypass the JSON decoder entirely.
+export const MAX_INSPECTION_TEXT_BYTES = 512 * 1024;
+const MAX_JSON_CHARS = MAX_INSPECTION_TEXT_BYTES + 128;
 const MAX_SYMBOLS = 512;
 const MAX_MEMBERS = 2048;
 const MAX_IMPORTS = 64;
@@ -39,8 +44,13 @@ const integer = (value: unknown, maximum: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const identifier = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= MAX_NAME && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
-const text = (value: unknown, max: number): value is string =>
-  typeof value === 'string' && value.length <= max && new TextEncoder().encode(value).byteLength <= max;
+function text(value: unknown, max: number, budget: Budget): value is string {
+  if (typeof value !== 'string') return false;
+  const measured = measureUtf8(value, Math.min(max, budget.remainingTextBytes));
+  if (!measured.ok) return false;
+  budget.remainingTextBytes -= measured.bytes;
+  return true;
+}
 
 function span(value: unknown): Span | null {
   if (!Array.isArray(value) || value.length !== 2 ||
@@ -56,15 +66,15 @@ function idList(value: unknown, count: number): number[] | null {
   }
   return ids;
 }
-function parseImport(value: unknown, count: number): InspectionImport | null {
-  if (!record(value) || !text(value.path, 128) || !identifier(value.alias) || !integer(value.target, count - 1)) return null;
+function parseImport(value: unknown, count: number, budget: Budget): InspectionImport | null {
+  if (!record(value) || !text(value.path, 128, budget) || !identifier(value.alias) || !integer(value.target, count - 1)) return null;
   const whole = span(value.span);
   const path = span(value.path_span);
   const alias = span(value.alias_span);
   if (!whole || !path || !alias || whole[0] > path[0] || path[1] > alias[0] || alias[1] > whole[1]) return null;
   return { path: value.path, alias: value.alias, target: value.target, span: whole, path_span: path, alias_span: alias };
 }
-type Budget = { symbols: number; members: number; imports: number };
+type Budget = { symbols: number; members: number; imports: number; remainingTextBytes: number };
 function memberArray(value: unknown, budget: Budget): unknown[] | null {
   if (!Array.isArray(value) || value.length > MAX_MEMBERS - budget.members) return null;
   budget.members += value.length;
@@ -76,14 +86,14 @@ function parseSymbol(value: unknown, budget: Budget): InspectionSymbol | null {
   if (!location) return null;
   const base = { name: value.name, public: value.public, span: location };
   if (value.kind === 'constant') {
-    return text(value.type, MAX_TYPE_TEXT) ? { ...base, kind: 'constant', type: value.type } : null;
+    return text(value.type, MAX_TYPE_TEXT, budget) ? { ...base, kind: 'constant', type: value.type } : null;
   }
   if (value.kind === 'record') {
     const input = memberArray(value.fields, budget);
     if (!input) return null;
     const fields: Field[] = [];
     for (const field of input) {
-      if (!record(field) || !identifier(field.name) || !text(field.type, MAX_TYPE_TEXT)) return null;
+      if (!record(field) || !identifier(field.name) || !text(field.type, MAX_TYPE_TEXT, budget)) return null;
       fields.push({ name: field.name, type: field.type });
     }
     return { ...base, kind: 'record', fields };
@@ -93,25 +103,25 @@ function parseSymbol(value: unknown, budget: Budget): InspectionSymbol | null {
     if (!input) return null;
     const cases: VariantCase[] = [];
     for (const item of input) {
-      if (!record(item) || !identifier(item.name) || (item.payload !== null && !text(item.payload, MAX_TYPE_TEXT))) return null;
+      if (!record(item) || !identifier(item.name) || (item.payload !== null && !text(item.payload, MAX_TYPE_TEXT, budget))) return null;
       cases.push({ name: item.name, payload: item.payload });
     }
     return { ...base, kind: 'variant', cases };
   }
-  if (value.kind !== 'function' || typeof value.pure !== 'boolean' || !text(value.result, MAX_TYPE_TEXT)) return null;
+  if (value.kind !== 'function' || typeof value.pure !== 'boolean' || !text(value.result, MAX_TYPE_TEXT, budget)) return null;
   const input = memberArray(value.parameters, budget);
   const generics = memberArray(value.type_parameters ?? [], budget);
   if (!input || !generics) return null;
   const parameters: Parameter[] = [];
   const type_parameters: TypeParameter[] = [];
   for (const item of input) {
-    if (!record(item) || !identifier(item.name) || !text(item.type, MAX_TYPE_TEXT) || typeof item.has_default !== 'boolean') return null;
+    if (!record(item) || !identifier(item.name) || !text(item.type, MAX_TYPE_TEXT, budget) || typeof item.has_default !== 'boolean') return null;
     const location = span(item.span);
     if (!location) return null;
     parameters.push({ name: item.name, type: item.type, has_default: item.has_default, span: location });
   }
   for (const item of generics) {
-    if (!record(item) || !identifier(item.name) || (item.constraint !== null && !text(item.constraint, MAX_TYPE_TEXT))) return null;
+    if (!record(item) || !identifier(item.name) || (item.constraint !== null && !text(item.constraint, MAX_TYPE_TEXT, budget))) return null;
     const location = span(item.span);
     if (!location) return null;
     type_parameters.push({ name: item.name, constraint: item.constraint, span: location });
@@ -134,7 +144,7 @@ export function validateInventory(value: unknown): ModuleInventory | null {
       !Array.isArray(value.modules) || value.modules.length < 1 || value.modules.length > MAX_FILES ||
       !Array.isArray(value.constant_dependencies) || value.constant_dependencies.length > MAX_CONSTANT_EDGES) return null;
   const count = value.modules.length;
-  const budget: Budget = { symbols: 0, members: 0, imports: 0 };
+  const budget: Budget = { symbols: 0, members: 0, imports: 0, remainingTextBytes: MAX_INSPECTION_TEXT_BYTES };
   const paths = new Set<string>();
   const modules: InspectionModule[] = [];
   for (const [id, item] of value.modules.entries()) {
@@ -149,7 +159,7 @@ export function validateInventory(value: unknown): ModuleInventory | null {
     budget.imports += item.imports.length;
     paths.add(item.path);
     for (const input of item.imports) {
-      const imported = parseImport(input, count);
+      const imported = parseImport(input, count, budget);
       if (!imported) return null;
       imports.push(imported);
     }

@@ -11,7 +11,7 @@ const browserHelp = new Map<string, string>([
   ['E0027', 'Reduce recursion depth, function calls or frame size. The Playground limits call depth to 64, calls to 10,000 and live slots to 100,000; this code does not identify which allowance was exhausted.'],
   ['E0029', 'Print smaller summaries or fewer values. Both captured output streams share a 1 MiB browser allowance; failed evaluations do not return partial output.'],
   ['E0035', 'Try smaller numerical buffers. This is an allocation or reservation failure, not proof that a specific logical quota was exceeded.'],
-  ['E0036', 'Reuse immutable vector windows or reduce newly materialized vectors and tiles. The browser has a cumulative 2 MiB numerical payload budget, not a physical memory cap.'],
+  ['E0036', 'Reuse immutable numerical views or reduce newly materialized vectors, tiles, tensors and gradient workspaces. The browser shares a cumulative 2 MiB numerical payload budget, not a physical memory cap.'],
   ['E0040', 'Reduce imports, module depth or constant-expression complexity. Browser compilation has independent module and constant limits; changing runtime work cannot resolve them.'],
   ['E0047', 'Simplify nested types and signatures. Browser compiler type limits are separate from runtime allocation and work quotas.'],
   ['E0048', 'Reduce text repetition or avoid repeatedly constructing large strings. A single materialized string is limited to 1 MiB and the browser has a cumulative 2 MiB text payload budget.'],
@@ -25,6 +25,10 @@ const browserHelp = new Map<string, string>([
   ['E0085', 'Declare each generic type parameter once after the function name, for example pure funcra identity<T>(value: T) -> T. Use Numeric or Comparable only where required; a generic body must be valid for its declared constraint.'],
   ['E0086', 'Use explicit type arguments such as identity::<integer>(7), pass consistently typed arguments, or add a binding type to guide inference. Numeric accepts integer, float, decimal and bigint; Comparable also accepts recursively comparable tuples.'],
   ['E0087', 'Reduce distinct generic instantiations or simplify nested types. Keep recursive type arguments unchanged when possible. Specialization is a compile-time limit, independent of browser runtime steps; this code does not identify which compiler budget was reached.'],
+  ['E0088', 'Use float cells, at most eight axes and 65,536 cells. Check the literal, reshape, broadcasting or matrix multiplication dimensions; valid shapes can still exhaust browser quotas.'],
+  ['E0089', 'Use a nonnegative index smaller than the selected axis length. Scalar tensors have no indexable axis.'],
+  ['E0090', 'Differentiate a supported bounded expression with respect to a named float or tensor binding. Unsupported calls or expression forms require rewriting, not increasing browser limits.'],
+  ['E0091', 'Use a wider explicit integer type or smaller operands. Ordinary fixed-width arithmetic is checked; wrapping, saturating and overflowing operations are explicit alternatives.'],
 ]);
 
 export function browserDiagnosticHelp(code: string | null | undefined, mode: ConsoleMode): string | null {
