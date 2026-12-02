@@ -22,12 +22,14 @@ The [learning challenges](docs/learning-challenges.md) provide compiler-backed p
 | --- | --- |
 | Playground live website | Unreleased development preview from `main` |
 | Latest published Playground tag | **v0.0.2** (alpha pre-release) |
-| Scarp compiler | **v0.0.7-alpha.5** (published prerelease) |
-| Pinned compiler revision | `e36ad4164244742bdfea65465783e274686dacda` |
+| Scarp compiler | **v0.0.8-alpha.1** (published prerelease) |
+| Pinned compiler revision | `1fb543716cdac3ecf99d271a071c3129cfc6ab86` |
 | Execution mode | Browser Rust/WebAssembly in a disposable Web Worker |
 | Source format | UTF-8 .srp, in-memory imports relative to the file |
 | Native compilation | **Not supported** by this preview |
 | Backend execution service | **None** |
+
+The v0.0.8-alpha.1 integration candidate adds Option-returning collection lookups and generic MapKey examples. Browser compatibility requires exact-head native, WASM and three-engine CI. Native release packages are not used for browser execution.
 
 The [v0.0.7-alpha.5 integration candidate](docs/compiler-v007-alpha5.md) adds source tensors, automatic differentiation, checked fixed-width integers and last-use retirement coverage. The published compiler is pinned, but browser support is not established until exact-head CI passes. Numerical allocations share the existing 2 MiB cumulative payload quota; the browser does not emit native executables or run file-backed BigInt CLI commands.
 

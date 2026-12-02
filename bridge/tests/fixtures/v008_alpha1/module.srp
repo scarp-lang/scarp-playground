@@ -1,0 +1,5 @@
+import "lookup.srp" as lib;
+bind result: option<integer> = lib.fetch([map: "n": 7], "n");
+assert(result == new option<integer>::Some(7));
+assert(lib.fetch([map: "s": "Scarp"], "missing") == new option<string>::None());
+print("Module lookup passed");

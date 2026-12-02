@@ -1,0 +1,9 @@
+// Missing keys or indices return None, not a fallback.
+bind marks = [map: "math": 42];
+assert(map_get(marks, "math") == new option<integer>::Some(42));
+assert(map_get(marks, "science") == new option<integer>::None());
+assert(array_get([array: true, false], 1) == new option<boolean>::Some(false));
+assert(array_get([array: true, false], -1) == new option<boolean>::None());
+assert(list_get([list: "Scarp"], 0) == new option<string>::Some("Scarp"));
+assert(list_get([list: "Scarp"], 9) == new option<string>::None());
+print("Collection lookups passed");

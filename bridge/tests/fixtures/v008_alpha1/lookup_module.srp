@@ -1,0 +1,3 @@
+pub pure funcra fetch<T>(items: map<string, T>, key: string) -> option<T> {
+    return map_get(items, key);
+}
