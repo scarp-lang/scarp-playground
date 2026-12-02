@@ -67,12 +67,15 @@ import { makeWorkspaceShareUrl, readSharedWorkspace } from './share-workspace';
 import { MAX_SEARCH_QUERY, searchProjectFiles, type ProjectSearchHit } from './project-search';
 import { previewProjectReplace, MAX_REPLACEMENT_LENGTH, type ReplacePlan } from './project-replace';
 import { scarpFileStats } from './source-file';
-import { createSourceArchive, sourceArchiveProblem, parseSourceArchive, MAX_SOURCE_ARCHIVE_BYTES } from './source-archive';
+import { createSourceArchive, sourceArchiveProblem } from './source-archive';
+import { MAX_IMPORT_ZIP_BYTES } from './zip-directory';
 import { previewSourceImport } from './source-import';
 import { decodeSourceFolder, MAX_FOLDER_SELECTION_ENTRIES, planFolderSelection } from './source-folder';
 const SourceFolderPreview = lazy(() => import('./SourceFolderPreview').then(module => ({ default: module.SourceFolderPreview })));
 const QuickOpenFiles = lazy(() => import('./QuickOpenFiles').then(module => ({ default: module.QuickOpenFiles })));
 import type { WorkspaceCommand } from './command-palette';
+import { DEFAULT_EDITOR_PREFERENCES, readEditorPreferences, writeEditorPreferences, type EditorPreferences } from './editor-preferences';
+const EditorPreferencesPanel = lazy(() => import('./EditorPreferencesPanel').then(module => ({ default: module.EditorPreferencesPanel })));
 const CommandPalette = lazy(() => import('./CommandPalette').then(module => ({ default: module.CommandPalette })));
 import { quickOpenPosition } from './quick-open';
 import {
@@ -264,7 +267,19 @@ export function App() {
   const [referenceTrigger, setReferenceTrigger] = useState(0);
   const [renameTrigger, setRenameTrigger] = useState(0);
   const [commentTrigger, setCommentTrigger] = useState(0);
-  const [wordWrap, setWordWrap] = useState(false);
+  const [editorPreferences, setEditorPreferences] = useState<EditorPreferences>(() => {
+    try { return readEditorPreferences(window.localStorage); }
+    catch { return { ...DEFAULT_EDITOR_PREFERENCES }; }
+  });
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const wordWrap = editorPreferences.wordWrap;
+  function applyEditorPreferences(next: EditorPreferences) {
+    setEditorPreferences(next);
+    let saved = false;
+    try { saved = writeEditorPreferences(window.localStorage, next); } catch { /* session-only */ }
+    setNotice(saved ? 'Editor preferences updated on this browser.' : 'Editor preferences updated for this session; browser storage is unavailable.');
+  }
+  function toggleWordWrap() { applyEditorPreferences({ ...editorPreferences, wordWrap: !wordWrap }); }
   const [renameTarget, setRenameTarget] = useState<{
     snapshot: Workspace; path: string; offset: number;
   } | null>(null);
@@ -973,7 +988,7 @@ export function App() {
       if (event.shiftKey && key === 'p') {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) { setQuickOpen(false); setPaletteOpen(open => !open); }
+        if (!event.repeat) { setQuickOpen(false); setPreferencesOpen(false); setPaletteOpen(open => !open); }
         return;
       }
       if (event.shiftKey || (key !== 'p' && key !== 'g')) return;
@@ -982,6 +997,7 @@ export function App() {
       event.stopPropagation();
       if (!event.repeat) {
         setPaletteOpen(false);
+        setPreferencesOpen(false);
         setQuickOpenPrefill(key === 'g' ? ':' : '');
         setQuickOpen(true);
       }
@@ -992,7 +1008,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (paletteOpen || event.defaultPrevented) return;
+      if (paletteOpen || preferencesOpen || event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey &&
           event.key.toLowerCase() === 'f') {
         event.preventDefault();
@@ -1010,7 +1026,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [run, workspace, activeFile, savingLocally, paletteOpen]);
+  }, [run, workspace, activeFile, savingLocally, paletteOpen, preferencesOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -1714,7 +1730,7 @@ export function App() {
     event.currentTarget.value = '';
     if (!file || sourceImportActive.current) return;
     setFolderPreview(null);
-    if (file.size > MAX_SOURCE_ARCHIVE_BYTES) {
+    if (file.size > MAX_IMPORT_ZIP_BYTES) {
       setNotice('The ZIP exceeds the source archive size limit.');
       return;
     }
@@ -1729,9 +1745,16 @@ export function App() {
         setNotice('The editor session changed while reading the ZIP. Select it again.');
         return;
       }
-      const plan = parseSourceArchive(bytes);
+      const { importSourceZip } = await import('./zip-import');
+      const plan = await importSourceZip(bytes);
+      const afterDecode = latestSession.current;
+      if (afterDecode.workspace !== snapshot.workspace || afterDecode.programInput !== snapshot.programInput ||
+          afterDecode.savingLocally !== snapshot.savingLocally || afterDecode.activeFile !== snapshot.activeFile) {
+        setNotice('The editor session changed while decoding the ZIP. Select it again.');
+        return;
+      }
       if (!plan.ok) { setNotice(plan.error); return; }
-      setFolderPreview({ snapshot: snapshot.workspace, workspace: plan.workspace, ignored: 0,
+      setFolderPreview({ snapshot: snapshot.workspace, workspace: plan.workspace, ignored: plan.ignored,
         kind: 'archive', key: ++folderPreviewSequence.current });
       setNotice('Review the ZIP sources and choose an entrypoint before replacement.');
     } catch {
@@ -1953,13 +1976,13 @@ export function App() {
     { id: 'import', label: 'Import project JSON', group: 'Project', description: 'Review and open a local workspace file', disabled: importingSources, invoke: () => importFileRef.current?.click() },
     { id: 'source-import', label: 'Add source files', group: 'Project', description: 'Import local .srp files without overwriting sources', disabled: importingSources, invoke: () => sourceFilesRef.current?.click() },
     { id: 'folder-import', label: 'Import source folder', group: 'Project', description: 'Review nested source files from a folder', disabled: importingSources || !folderPickerSupported, invoke: () => sourceFolderRef.current?.click() },
-    { id: 'zip-import', label: 'Import sources ZIP', group: 'Project', description: 'Review a canonical Playground source archive', disabled: importingSources, invoke: () => sourceArchiveRef.current?.click() },
+    { id: 'zip-import', label: 'Import sources ZIP', group: 'Project', description: 'Review a local ZIP archive containing Scarp sources', disabled: importingSources, invoke: () => sourceArchiveRef.current?.click() },
     { id: 'share', label: 'Copy project share link', group: 'Project', description: 'Copy an unencrypted source-only URL', invoke: () => void share() },
     { id: 'undo', label: 'Undo bulk change', group: 'Project', description: 'Reverse the latest atomic workspace edit', disabled: !lastBulkEdit || workspace !== lastBulkEdit.after, invoke: undoLastBulkChange },
     { id: 'folder-move', label: 'Move source folder', group: 'Project', description: 'Preview an import-aware folder relocation', invoke: () => { invalidateExecution(); setFolderMoveOpen(true); } },
     { id: 'source-copy', label: 'Copy active source', group: 'Editor', description: 'Copy the active file to the clipboard', invoke: () => void copyActiveSource() },
     { id: 'source-download', label: 'Download active source', group: 'Editor', description: 'Download the current .srp file', invoke: downloadActiveSource },
-    { id: 'wrap', label: wordWrap ? 'Disable word wrap' : 'Enable word wrap', group: 'Editor', description: 'Change visual wrapping without altering source', invoke: () => setWordWrap(value => !value) },
+    { id: 'wrap', label: wordWrap ? 'Disable word wrap' : 'Enable word wrap', group: 'Editor', description: 'Change visual wrapping without altering source', invoke: toggleWordWrap },
     { id: 'entry', label: 'Set active file as entrypoint', group: 'Editor', description: 'Change the execution entry file', disabled: workspace.entry === activeFile, invoke: () => { invalidateExecution(); setWorkspace(previous => ({ ...previous, entry: activeFile })); } },
     { id: 'duplicate', label: 'Duplicate active file', group: 'Editor', description: 'Review a copied module with rebased imports', disabled: files.length >= MAX_FILES, invoke: beginFileDuplicate },
     { id: 'rename', label: 'Rename active file', group: 'Editor', description: 'Preview moving a module and updating imports', invoke: beginFileMove },
@@ -1970,11 +1993,17 @@ export function App() {
     { id: 'compare-run-output', label: 'Compare Run output', group: 'Output', description: 'Pin output and compare later compiler Run results in tab memory', invoke: () => setOutputBaselineOpen(true) },
     { id: 'download-result', label: 'Download result', group: 'Output', description: 'Download a local output transcript', disabled: !transcriptAvailable, invoke: downloadConsoleResult },
     { id: 'clear-result', label: 'Clear output', group: 'Output', description: 'Clear result and cancel any active operation', invoke: invalidateExecution },
+    { id: 'preferences', label: 'Editor preferences', group: 'View', description: 'Customize font size, indentation, minimap and editor height', invoke: () => setPreferencesOpen(true) },
     { id: 'theme', label: dark ? 'Switch to light theme' : 'Switch to dark theme', group: 'View', description: 'Toggle the workspace appearance', invoke: () => setDark(value => !value) },
   ] : [];
 
   return (
     <div className="app-shell min-h-screen">
+      {preferencesOpen && <Suspense fallback={<p role="status">Loading editor preferences…</p>}>
+        <EditorPreferencesPanel preferences={editorPreferences} onApply={next => {
+          applyEditorPreferences(next); setPreferencesOpen(false);
+        }} onClose={() => setPreferencesOpen(false)} />
+      </Suspense>}
       {paletteOpen && <Suspense fallback={<p role="status">Loading command palette…</p>}>
         <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)}
           onInvoke={id => {
@@ -2016,7 +2045,8 @@ export function App() {
         </div>
         <nav className="header-actions" aria-label="Project links">
           <button type="button" className="button-secondary command-launch" aria-keyshortcuts="Control+Shift+P Meta+Shift+P"
-            onClick={() => { setQuickOpen(false); setPaletteOpen(true); }}>Commands</button>
+            onClick={() => { setQuickOpen(false); setPreferencesOpen(false); setPaletteOpen(true); }}>Commands</button>
+          <button type="button" className="button-secondary command-launch" onClick={() => { setQuickOpen(false); setPaletteOpen(false); setPreferencesOpen(true); }}>Editor preferences</button>
           <a href="https://scarp-lang.github.io/scarp-docs/" target="_blank" rel="noreferrer">Docs ↗</a>
           <a href="https://github.com/scarp-lang/scarp-by-example" target="_blank" rel="noreferrer">Examples ↗</a>
           <a href="https://github.com/scarp-lang/scarp-playground" target="_blank" rel="noreferrer">GitHub ↗</a>
@@ -2102,7 +2132,7 @@ export function App() {
               <input ref={sourceArchiveRef} type="file" accept=".zip,application/zip" hidden
                 aria-label="Choose source ZIP to import" onChange={event => void previewLocalSourceArchive(event)} />
               <button type="button" className="button-secondary" disabled={importingSources}
-                onClick={() => sourceArchiveRef.current?.click()} title="Import a source ZIP previously exported by Playground">Import sources ZIP</button>
+                onClick={() => sourceArchiveRef.current?.click()} title="Import .srp sources from an ordinary or Playground ZIP">Import sources ZIP</button>
               <button type="button" className="button-secondary" onClick={exportSourceArchive}
                 title="Download all .srp sources as a ZIP with relative paths, without program input">Download sources ZIP</button>
               <button type="button" className="button-secondary"
@@ -2738,7 +2768,7 @@ export function App() {
                 </button>
               </section>
             )}
-            <div className="editor-body">
+            <div className="editor-body" data-editor-height={editorPreferences.height}>
               <Suspense
                 fallback={
                   <div className="editor-loading" role="status">
@@ -2748,7 +2778,7 @@ export function App() {
               >
                 <ScarpEditor key={editorSession} path={activeFile} files={workspace.files} dark={dark} diagnostic={diagnostic} onChange={changeSource} onCursorMove={(path, line, column) => { cursorPosition.current = { path, line, column }; }} onNavigate={navigateToDefinition} onFindReferences={locateReferences} onRename={beginRename} navigationTarget={navigationTarget}
                   navigationTrigger={navigationTrigger} referenceTrigger={referenceTrigger} renameTrigger={renameTrigger}
-                  commentTrigger={commentTrigger} wordWrap={wordWrap}
+                  commentTrigger={commentTrigger} preferences={editorPreferences}
                   referenceSites={referenceResult?.sites ?? null}
                   selectedReferenceIndex={selectedReferenceIndex} />
               </Suspense>
@@ -2772,7 +2802,7 @@ export function App() {
                   Comment / uncomment
                 </button>
                 <button type="button" aria-pressed={wordWrap}
-                  onClick={() => setWordWrap(previous => !previous)}
+                  onClick={toggleWordWrap}
                   title="Wrap long source lines visually without changing the code">
                   {wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
                 </button>
