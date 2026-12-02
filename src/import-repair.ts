@@ -1,4 +1,4 @@
-import { relativeImportPath } from './editor-completions';
+import { relativeImportPath } from './relative-import-path';
 import { importPaths, resolveVirtualImport } from './module-move';
 import { inspectModuleGraph } from './module-graph';
 import { createBulkEditUndo, type BulkEditUndo } from './bulk-undo';

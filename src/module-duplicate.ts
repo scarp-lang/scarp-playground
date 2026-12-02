@@ -1,4 +1,4 @@
-import { relativeImportPath } from './editor-completions';
+import { relativeImportPath } from './relative-import-path';
 import { importPaths, resolveVirtualImport } from './module-move';
 import { MAX_FILES, validPath, validateWorkspace, type Workspace } from './workspace';
 
