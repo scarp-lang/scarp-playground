@@ -1,5 +1,6 @@
 import { defaultExample } from './default-example';
 import { alpha5Examples } from './alpha5-examples';
+import { alpha8Examples } from './v008-alpha1-examples';
 
 export type Example = {
   title: string;
@@ -537,4 +538,5 @@ print("Lines:", entries);
   {"title":"Contextual generic imports","description":"Infer nested generic types from result context across two modules (v0.0.7-alpha.4)","entry":"main.srp","files":{"main.srp":"import \"lib.srp\" as lib;\nbind ids: list<integer> = lib.keep(tag: \"ids\", items: lib.blank());\nbind flags: list<boolean> = lib.keep(items: (lib.blank()), tag: 7);\nbind more: list<integer> = lib.keep(lib.blank(), \"more\");\nprint(ids, flags, more);\n","lib.srp":"pub pure funcra blank<T>() -> list<T> { return [list: <T>]; }\npub pure funcra keep<T, U>(items: list<T>, tag: U) -> list<T> { return items; }\n"}},
   {"title":"BigInt sequences and number theory","description":"Fibonacci, factorial, combinations, primes and exact predicates (v0.0.7-alpha.4)","entry":"main.srp","files":{"main.srp":"// Exact sequence and combinatorial operations, adapted from upstream tests.\nprint(bigint_fibonacci(0), bigint_fibonacci(100));\nprint(bigint_factorial(20));\nprint(bigint_binomial(10, 3), bigint_permutation(10, 3));\nprint(bigint_next_prime(bigint(\"100\")));\nprint(bigint_is_perfect_square(bigint(\"144\")), bigint_is_power_of_two(bigint(\"128\")));\nprint(bigint_reverse(bigint(\"-1200\")), bigint_is_palindrome(bigint(\"12321\")));\nprint(bigint_min(bigint(\"-7\"), bigint(\"2\")), bigint_max(bigint(\"-7\"), bigint(\"2\")));\nprint(bigint_mod_inverse(bigint(\"3\"), bigint(\"11\")), bigint_is_prime(bigint(\"97\")));\n"}},
   ...alpha5Examples,
+  ...alpha8Examples,
 ];

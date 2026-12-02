@@ -5,8 +5,8 @@ import { resolve } from 'node:path';
 
 // Independent guard for every transitive dependency admitted into the build.
 // An advisory scan is still needed: checksums and pins do not prove safety.
-export const REVIEWED_SCARP_COMMIT = 'e36ad4164244742bdfea65465783e274686dacda';
-export const REVIEWED_SCARP_VERSION = '0.0.7-alpha.5';
+export const REVIEWED_SCARP_COMMIT = '1fb543716cdac3ecf99d271a071c3129cfc6ab86';
+export const REVIEWED_SCARP_VERSION = '0.0.8-alpha.1';
 const NPM_REGISTRY = 'https://registry.npmjs.org/';
 const CARGO_REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index';
 

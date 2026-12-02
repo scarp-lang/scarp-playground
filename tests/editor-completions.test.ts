@@ -36,12 +36,22 @@ describe('Scarp editor syntax hints', () => {
     expect(editorCompletionHints('bigint_', 'main.srp', files).map((item) => item.label))
       .toEqual(expect.arrayContaining(['bigint_from_integer', 'bigint_to_integer', 'bigint_abs', 'bigint_pow', 'bigint_divmod']));
     expect(editorCompletionHints('arr', 'main.srp', files).map((item) => item.label))
-      .toEqual(['array literal', 'array type', 'array_len', 'array_get_or', 'array_set', 'array_concat']);
+      .toEqual(['array literal', 'array type', 'array_len', 'array_get_or', 'array_get', 'array_set', 'array_concat']);
     expect(editorCompletionHints('try_read', 'main.srp', files)[0]?.insertText)
       .toBe('try_read_line()');
     expect(editorCompletionHints('read_line_o', 'main.srp', files)[0]?.label)
       .toBe('read_line_or');
     expect(editorCompletionHints('zz', 'main.srp', files)).toEqual([]);
+  });
+
+  it('offers alpha.1 Option lookups only in code contexts', () => {
+    for (const label of ['array_get', 'list_get', 'map_get']) {
+      const hint = editorCompletionHints(label, 'main.srp', files).find((item) => item.label === label);
+      expect(hint?.detail).toContain('Option');
+      expect(hint?.replaceLength).toBe(label.length);
+      expect(editorCompletionHints('// ' + label, 'main.srp', files)).toEqual([]);
+      expect(editorCompletionHints('print("' + label, 'main.srp', files)).toEqual([]);
+    }
   });
 
   it('suggests published alpha.11 decimal helpers, not snippets within strings', () => {
@@ -67,10 +77,10 @@ describe('Scarp editor syntax hints', () => {
   it('offers released alpha.12 typed records, lists, maps, and sum-type syntax', () => {
     const hints = editorCompletionHints('map_', 'main.srp', files);
     expect(hints.map(hint => hint.label)).toEqual(expect.arrayContaining([
-      'map_keys', 'map_values', 'map_contains', 'map_set', 'map_remove', 'map_get_or',
+      'map_keys', 'map_values', 'map_contains', 'map_set', 'map_remove', 'map_get_or', 'map_get',
     ]));
     expect(editorCompletionHints('list_', 'main.srp', files).map(h => h.label))
-      .toEqual(expect.arrayContaining(['list_len', 'list_push', 'list_set', 'list_remove']));
+      .toEqual(expect.arrayContaining(['list_len', 'list_get', 'list_push', 'list_set', 'list_remove']));
     expect(editorCompletionHints('record d', 'main.srp', files).map(h => h.label))
       .not.toContain('record declaration');
     expect(editorCompletionHints('record', 'main.srp', files)
