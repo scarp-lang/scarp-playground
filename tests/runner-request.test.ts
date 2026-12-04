@@ -233,3 +233,26 @@ describe('UTF-8 scalar boundary enforcement for forged navigation requests', () 
     expect(JSON.stringify(unicodeWorkspace)).toBe(snapshot);
   });
 });
+
+describe('forged compiler worker UTF-8 offsets', () => {
+  it('rejects mid-scalar navigation and rename, preserving EOF rules', () => {
+    const unicode = { entry: 'main.srp', files: { 'main.srp': 'a😀bé' } };
+    for (const mode of ['definition', 'references', 'rename'] as const) {
+      for (const offset of [2, 3, 4, 7]) {
+        expect(validatedCompilerWorkerRequest({
+          id: 1, workspace: unicode, mode, path: 'main.srp', offset,
+          ...(mode === 'rename' ? { new_name: 'safe' } : {}),
+        })).toBeNull();
+      }
+    }
+    expect(validatedCompilerWorkerRequest({
+      id: 1, workspace: unicode, mode: 'rename',
+      path: 'main.srp', offset: 8, new_name: 'safe',
+    })).toBeNull();
+    for (const mode of ['definition', 'references'] as const) {
+      expect(validatedCompilerWorkerRequest({
+        id: 1, workspace: unicode, mode, path: 'main.srp', offset: 8,
+      })).not.toBeNull();
+    }
+  });
+});

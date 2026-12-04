@@ -131,3 +131,13 @@ describe('isolated rename preview worker', () => {
     expect(worker.terminated).toBe(1);
   });
 });
+
+describe('rename UTF-8 preflight', () => {
+  it('rejects continuation bytes and EOF without creating a Worker', async () => {
+    const unicode = { entry: 'main.srp', files: { 'main.srp': 'a😀bé' } };
+    for (const offset of [2, 3, 4, 7, 8]) {
+      expect((await previewSymbolRename(unicode, 'main.srp', offset, 'safe')).ok).toBe(false);
+    }
+    expect(FakeWorker.instances).toHaveLength(0);
+  });
+});
