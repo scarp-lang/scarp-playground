@@ -1,4 +1,5 @@
 import { validPath, validateWorkspace, type Workspace } from '../workspace';
+import { isUtf8ByteBoundary } from './utf8-offset';
 import { isUtf8Text } from '../utf8';
 import type { CompilerDiagnostic } from '../runner/types';
 import { MAX_COMPILER_JSON_CHARS, decodeWorkerResult } from '../runner/protocol';
@@ -106,8 +107,7 @@ export function findReferences(
   const problem = validateWorkspace(workspace);
   if (problem) return Promise.resolve(failure(problem));
   if (!validPath(path) || !Object.hasOwn(workspace.files, path) ||
-      !Number.isSafeInteger(offset) || offset < 0 ||
-      offset > new TextEncoder().encode(workspace.files[path]).byteLength) {
+      !isUtf8ByteBoundary(workspace.files[path], offset)) {
     return Promise.resolve(failure('Invalid reference source or position.'));
   }
   return invokeCompilerWorker({

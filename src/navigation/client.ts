@@ -1,4 +1,5 @@
 import { validPath, validateWorkspace, type Workspace } from '../workspace';
+import { isUtf8ByteBoundary } from './utf8-offset';
 import { invokeCompilerWorker, type WorkerSessionErrors } from '../runner/worker-session';
 import { validatedDefinitionResult, type DefinitionResult } from './protocol';
 
@@ -20,8 +21,7 @@ export function findDefinition(
   const problem = validateWorkspace(workspace);
   if (problem) return Promise.resolve(failed(problem));
   if (!validPath(path) || !Object.hasOwn(workspace.files, path) ||
-      !Number.isSafeInteger(offset) || offset < 0 ||
-      offset > new TextEncoder().encode(workspace.files[path]).byteLength) {
+      !isUtf8ByteBoundary(workspace.files[path], offset)) {
     return Promise.resolve(failed('Invalid navigation source or position.'));
   }
   return invokeCompilerWorker({

@@ -76,3 +76,13 @@ describe('disposable Find References worker', () => {
     expect(worker.terminated).toBe(1);
   });
 });
+
+describe('references UTF-8 preflight', () => {
+  it('does not start a Worker for continuation byte offsets', async () => {
+    const unicode = { entry: 'main.srp', files: { 'main.srp': 'a😀bé' } };
+    for (const offset of [2, 3, 4, 7]) {
+      expect((await findReferences(unicode, 'main.srp', offset)).ok).toBe(false);
+    }
+    expect(FakeWorker.instances).toHaveLength(0);
+  });
+});

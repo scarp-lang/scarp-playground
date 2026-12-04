@@ -6,6 +6,7 @@ import type {
   ReferencesRequest, ReferencesResponse, RenameRequest, RenameResponse, OutlineRequest, OutlineResponse, InspectionRequest, InspectionResponse,
 } from './types';
 import { validRenameName } from '../navigation/rename';
+import { isUtf8ByteBoundary } from '../navigation/utf8-offset';
 
 export type CompilerWorkerRequest =
   RunRequest | DefinitionRequest | ReferencesRequest | RenameRequest | OutlineRequest | InspectionRequest;
@@ -64,21 +65,14 @@ export function validatedCompilerWorkerRequest(value: unknown): CompilerWorkerRe
       value.mode !== 'rename') return null;
   if (!validPath(value.path) || !Object.hasOwn(workspace.files, value.path) ||
       !Number.isSafeInteger(value.offset) || (value.offset as number) < 0) return null;
-  const encodedSource = new TextEncoder().encode(workspace.files[value.path]);
-  const byteLength = encodedSource.byteLength;
-  const byteOffset = value.offset as number;
-  if (byteOffset > byteLength ||
-      // UTF-8 continuation bytes cannot begin a Unicode scalar. A forged
-      // navigation/rename offset inside one must never reach the Rust bridge.
-      (byteOffset < byteLength && (encodedSource[byteOffset] & 0xc0) === 0x80)) {
-    return null;
-  }
+  // Independently reject forged mid-scalar offsets before invoking WASM.
+  if (!isUtf8ByteBoundary(workspace.files[value.path], value.offset as number,
+      value.mode !== 'rename')) return null;
   // Navigation and Rename are strictly input-free and never acquire prompt
   // capabilities. Reject before the Rename early-return path as well.
   if (Object.hasOwn(value, 'stdin') || Object.hasOwn(value, 'allowPrompts')) return null;
   if (value.mode === 'rename') {
-    if ((value.offset as number) === byteLength || typeof value.new_name !== 'string' ||
-        !validRenameName(value.new_name)) return null;
+    if (typeof value.new_name !== 'string' || !validRenameName(value.new_name)) return null;
     return {
       id: 1, workspace, mode: 'rename', path: value.path,
       offset: value.offset as number, new_name: value.new_name,

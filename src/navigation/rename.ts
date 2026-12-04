@@ -1,4 +1,5 @@
 import { validPath, validateWorkspace, type Workspace } from '../workspace';
+import { isUtf8ByteBoundary } from './utf8-offset';
 import type { CompilerDiagnostic } from '../runner/types';
 import { MAX_COMPILER_JSON_CHARS, decodeWorkerResult } from '../runner/protocol';
 import { invokeCompilerWorker, type WorkerSessionErrors } from '../runner/worker-session';
@@ -174,8 +175,7 @@ export function previewSymbolRename(
     return Promise.resolve(failed('Use 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.'));
   }
   if (!validPath(path) || !Object.hasOwn(workspace.files, path) ||
-      !Number.isSafeInteger(offset) || offset < 0 ||
-      offset >= new TextEncoder().encode(workspace.files[path]).byteLength) {
+      !isUtf8ByteBoundary(workspace.files[path], offset, false)) {
     return Promise.resolve(failed('Invalid rename source or position.'));
   }
   return invokeCompilerWorker({

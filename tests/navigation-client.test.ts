@@ -69,3 +69,15 @@ describe('disposable compiler definition workers', () => {
     expect((await next).ok).toBe(true);
   });
 });
+
+describe('definition UTF-8 preflight', () => {
+  it('rejects mid-scalar offsets before constructing a Worker', async () => {
+    const unicode = { entry: 'main.srp', files: { 'main.srp': 'a😀bé' } };
+    for (const offset of [2, 3, 4, 7]) {
+      const result = await findDefinition(unicode, 'main.srp', offset);
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain('Invalid navigation');
+    }
+    expect(FakeWorker.instances).toHaveLength(0);
+  });
+});
