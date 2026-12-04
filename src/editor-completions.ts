@@ -1,4 +1,5 @@
 import { validPath } from './workspace';
+import { relativeImportPath } from './relative-import-path';
 import { completionContext } from './editor-lexical-context';
 
 export type CompletionHint = {
@@ -159,15 +160,7 @@ const SNIPPETS: ReadonlyArray<Omit<CompletionHint, 'replaceLength'>> = [
   { label: 'ewrite', insertText: 'ewrite(${1:value});', detail: 'Write to stderr without a newline', kind: 'snippet' },
 ];
 
-// A shared platform-neutral path is resolved relative to the importing file.
-// The compiler's in-memory module loader is responsible for final validation.
-export function relativeImportPath(importer: string, target: string): string {
-  const from = importer.split('/').slice(0, -1);
-  const to = target.split('/');
-  let common = 0;
-  while (common < from.length && common < to.length && from[common] === to[common]) common++;
-  return [...from.slice(common).map(() => '..'), ...to.slice(common)].join('/');
-}
+export { relativeImportPath } from './relative-import-path';
 
 /** Pure editor hints: never execute source or synthesize unknown identifiers. */
 export function editorCompletionHints(

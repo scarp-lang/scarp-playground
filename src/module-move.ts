@@ -1,4 +1,4 @@
-import { relativeImportPath } from './editor-completions';
+import { relativeImportPath } from './relative-import-path';
 import { validPath, validateWorkspace, type Workspace } from './workspace';
 
 export const MAX_MODULE_MOVE_EDITS = 120;
