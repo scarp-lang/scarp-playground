@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOCAL_WORKSPACE_KEY,
+  LOCAL_WORKSPACE_CONFLICT,
+  matchesLocalWorkspace,
+  updateLocalWorkspace,
   MAX_LOCAL_SNAPSHOT_BYTES,
   forgetLocalWorkspace,
   parseLocalWorkspace,
@@ -65,5 +68,44 @@ describe('opt-in local workspaces', () => {
     };
     expect(saveLocalWorkspace(denied, project, 'main.srp')).toMatch(/unavailable/);
     expect(forgetLocalWorkspace(denied)).toBe(false);
+  });
+});
+
+describe('protecting a browser copy against stale writers', () => {
+  const newer = { ...project, files: { ...project.files, 'main.srp': 'print(2);' } };
+  const unsaved = { ...project, files: { ...project.files, 'main.srp': 'print(3);' } };
+
+  it('keeps newer source in storage when the prior tab autosaves', () => {
+    const storage = fakeStorage();
+    saveLocalWorkspace(storage, project, 'main.srp');
+    expect(updateLocalWorkspace(storage, project, newer, 'main.srp')).toBeNull();
+    expect(updateLocalWorkspace(storage, project, unsaved, 'main.srp')).toBe(LOCAL_WORKSPACE_CONFLICT);
+    expect(restoreLocalWorkspace(storage)?.workspace).toEqual(newer);
+  });
+
+  it('does not resurrect a forgotten copy or replace malformed data', () => {
+    const storage = fakeStorage();
+    expect(updateLocalWorkspace(storage, project, unsaved, 'main.srp')).toBe(LOCAL_WORKSPACE_CONFLICT);
+    expect(storage.getItem(LOCAL_WORKSPACE_KEY)).toBeNull();
+    storage.setItem(LOCAL_WORKSPACE_KEY, '{"version":2}');
+    expect(updateLocalWorkspace(storage, project, unsaved, 'main.srp')).toBe(LOCAL_WORKSPACE_CONFLICT);
+    expect(storage.getItem(LOCAL_WORKSPACE_KEY)).toBe('{"version":2}');
+  });
+
+  it('permits identical sources and treats moving the selected file as source-neutral', () => {
+    const storage = fakeStorage();
+    saveLocalWorkspace(storage, newer, 'math.srp');
+    expect(updateLocalWorkspace(storage, project, newer, 'main.srp')).toBeNull();
+    expect(matchesLocalWorkspace(storage, { ...newer, files: {
+      'math.srp': newer.files['math.srp'], 'main.srp': newer.files['main.srp'],
+    } })).toBe(true);
+    expect(restoreLocalWorkspace(storage)?.activeFile).toBe('main.srp');
+  });
+
+  it('never writes if it cannot inspect the saved browser copy', () => {
+    const storage = fakeStorage();
+    const unreadable = { ...storage, getItem: () => { throw new Error('denied'); } };
+    expect(updateLocalWorkspace(unreadable, project, unsaved, 'main.srp')).toMatch(/unavailable/);
+    expect(storage.getItem(LOCAL_WORKSPACE_KEY)).toBeNull();
   });
 });
