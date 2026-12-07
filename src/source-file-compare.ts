@@ -95,42 +95,65 @@ type RawOperation = Readonly<{
 
 /**
  * Bounded dynamic-programming LCS. A 16-bit matrix is sufficient because
- * each source is limited to 5000 logical lines. Reject pathological input
- * before allocating potentially quadratic memory.
+ * each source is limited to 5000 logical lines. Reuse the common prefix:
+ * the normal walk would match it immediately. For an otherwise too-large
+ * comparison, also anchor a common suffix; fixing a common suffix still
+ * permits an optimal LCS but can pick a different equal-length alignment
+ * for repeated lines, so do not change the alignment of existing diffs.
  */
 function diffRaw(
   left: readonly FileCompareLine[], right: readonly FileCompareLine[],
   options: FileComparisonOptions,
-): RawOperation[] {
-  const countLeft = left.length, countRight = right.length;
-  const width = countRight + 1;
-  const matrix = new Uint16Array((countLeft + 1) * width);
+): RawOperation[] | null {
   const a = left.map(line => keyOf(line, options));
   const b = right.map(line => keyOf(line, options));
+  let start = 0;
+  let endLeft = a.length;
+  let endRight = b.length;
+  while (start < endLeft && start < endRight && a[start] === b[start]) start++;
 
+  const cells = () => (endLeft - start + 1) * (endRight - start + 1);
+  if (cells() > MAX_COMPARE_MATRIX_CELLS) {
+    while (endLeft > start && endRight > start &&
+      a[endLeft - 1] === b[endRight - 1]) {
+      endLeft--;
+      endRight--;
+    }
+    if (cells() > MAX_COMPARE_MATRIX_CELLS) return null;
+  }
+
+  const countLeft = endLeft - start, countRight = endRight - start;
+  const width = countRight + 1;
+  const matrix = new Uint16Array(cells());
   for (let i = countLeft - 1; i >= 0; i--) {
     for (let j = countRight - 1; j >= 0; j--) {
       const index = i * width + j;
-      matrix[index] = a[i] === b[j]
+      matrix[index] = a[start + i] === b[start + j]
         ? matrix[(i + 1) * width + j + 1] + 1
         : Math.max(matrix[(i + 1) * width + j], matrix[index + 1]);
     }
   }
 
   const operations: RawOperation[] = [];
+  for (let i = 0; i < start; i++) {
+    operations.push({ kind: 'same', left: left[i], right: right[i] });
+  }
   let i = 0, j = 0;
   while (i < countLeft || j < countRight) {
-    if (i < countLeft && j < countRight && a[i] === b[j]) {
-      operations.push({ kind: 'same', left: left[i++], right: right[j++] });
+    if (i < countLeft && j < countRight && a[start + i] === b[start + j]) {
+      operations.push({ kind: 'same', left: left[start + i++], right: right[start + j++] });
       continue;
     }
     const removalWins = i < countLeft &&
       (j === countRight || matrix[(i + 1) * width + j] >= matrix[i * width + j + 1]);
     if (removalWins) {
-      operations.push({ kind: 'removed', left: left[i++], right: null });
+      operations.push({ kind: 'removed', left: left[start + i++], right: null });
     } else {
-      operations.push({ kind: 'added', left: null, right: right[j++] });
+      operations.push({ kind: 'added', left: null, right: right[start + j++] });
     }
+  }
+  for (let offset = 0; endLeft + offset < left.length; offset++) {
+    operations.push({ kind: 'same', left: left[endLeft + offset], right: right[endRight + offset] });
   }
   return operations;
 }
@@ -233,11 +256,9 @@ export function compareWorkspaceFiles(
   if (left.length > MAX_COMPARE_LINES || right.length > MAX_COMPARE_LINES) {
     return invalid('Too many source lines to compare safely in the browser.');
   }
-  const cells = (left.length + 1) * (right.length + 1);
-  if (cells > MAX_COMPARE_MATRIX_CELLS) {
-    return invalid('The comparison is too large for the bounded diff matrix.');
-  }
-  const allRows = groupedRows(diffRaw(left, right, options));
+  const raw = diffRaw(left, right, options);
+  if (!raw) return invalid('The comparison is too large for the bounded diff matrix.');
+  const allRows = groupedRows(raw);
   let matching = 0, added = 0, removed = 0, changed = 0;
   for (const row of allRows) {
     switch (row.kind) {
