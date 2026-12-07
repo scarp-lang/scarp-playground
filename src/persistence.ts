@@ -1,3 +1,4 @@
+import { sameWorkspaceContents } from './session-safety';
 import { validateWorkspace, type Workspace } from './workspace';
 import { MAX_PORTABLE_WORKSPACE_BYTES } from './portable-workspace';
 import { isUtf8Text } from './utf8';
@@ -43,6 +44,34 @@ export function restoreLocalWorkspace(storage: StorageAdapter): SavedLocalWorksp
     return parseLocalWorkspace(storage.getItem(LOCAL_WORKSPACE_KEY));
   } catch {
     return null;
+  }
+}
+
+export const LOCAL_WORKSPACE_CONFLICT =
+  'The saved browser copy changed or was removed in another tab.';
+
+export function matchesLocalWorkspace(storage: StorageAdapter, expected: Workspace): boolean {
+  const saved = restoreLocalWorkspace(storage);
+  return saved !== null && sameWorkspaceContents(saved.workspace, expected);
+}
+
+// Read and check immediately before writing, even if a storage event has
+// not arrived. localStorage has no cross-tab atomic compare-and-swap.
+export function updateLocalWorkspace(
+  storage: StorageAdapter,
+  expected: Workspace,
+  workspace: Workspace,
+  activeFile: string,
+): string | null {
+  try {
+    const saved = parseLocalWorkspace(storage.getItem(LOCAL_WORKSPACE_KEY));
+    if (!saved || (
+      !sameWorkspaceContents(saved.workspace, expected) &&
+      !sameWorkspaceContents(saved.workspace, workspace)
+    )) return LOCAL_WORKSPACE_CONFLICT;
+    return saveLocalWorkspace(storage, workspace, activeFile);
+  } catch {
+    return 'Browser storage is unavailable.';
   }
 }
 

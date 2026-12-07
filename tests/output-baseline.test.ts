@@ -256,3 +256,10 @@ describe('source-independent comparison of two successful captured outputs', () 
     expect(JSON.stringify(result).includes('SECRET_STDIN')).toBe(false);
   });
 });
+
+it('compares long captured output when only its opening line changes', () => {
+  const tail = 'stable result\n'.repeat(3000);
+  const result = comparison(pinned('old\n' + tail), run('new\n' + tail));
+  expect(result.report).toMatchObject({ matching: 3001, changed: 1, truncated: false });
+  expect(result.report.hunks[0].rows[0]).toMatchObject({ leftText: 'old', rightText: 'new' });
+});

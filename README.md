@@ -297,7 +297,9 @@ load failure — it never fakes a successful program result.
   No code is uploaded. Browser storage is not encrypted; do not store secrets.
   Shared URLs, imported projects and newly selected built-in examples open
   temporarily without overwriting a saved project. Choose **Save locally**
-  again to explicitly replace the existing browser copy.
+  and confirm before replacing a different saved browser copy. If another tab
+  changes or forgets that copy, the stale tab pauses autosave and keeps its open
+  editor unchanged. Export it separately to preserve both versions.
 - Actual interpreter stdout, stderr and schema-1 compiler diagnostics.
 - **Verify code** statically compiles and type-checks the module graph using the
   official Rust compiler, without running program statements or consuming input.

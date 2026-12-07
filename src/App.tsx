@@ -97,7 +97,10 @@ import type { SelectivePlan, SelectiveSearch } from './selective-replace';
 import { previewModuleRemoval, type ModuleRemovalPlan } from './module-remove';
 import { previewModuleDuplicate, suggestDuplicatePath, type ModuleDuplicatePlan } from './module-duplicate';
 import { createBulkEditUndo, undoBulkEdit, type BulkEditUndo } from './bulk-undo';
-import { forgetLocalWorkspace, restoreLocalWorkspace, saveLocalWorkspace } from './persistence';
+import {
+  forgetLocalWorkspace, LOCAL_WORKSPACE_CONFLICT, LOCAL_WORKSPACE_KEY, matchesLocalWorkspace,
+  restoreLocalWorkspace, saveLocalWorkspace, updateLocalWorkspace,
+} from './persistence';
 import { hasUnprotectedSessionWork, sameWorkspaceContents, type SessionCheckpoint } from './session-safety';
 import { MAX_PORTABLE_WORKSPACE_BYTES, parsePortableWorkspace, serializePortableWorkspace } from './portable-workspace';
 
@@ -148,10 +151,15 @@ export function App() {
   const [savedWorkspace, setSavedWorkspace] = useState<Workspace | null>(
     initial.savingLocally ? initial.workspace : null,
   );
+  const lastLocalWrite = useRef(savedWorkspace);
+  function rememberLocalWrite(value: Workspace | null) {
+    lastLocalWrite.current = value;
+    setSavedWorkspace(value);
+  }
   const [checkpoint, setCheckpoint] = useState<SessionCheckpoint>({
     workspace: initial.workspace,
     stdin: '',
-    recoverable: true,
+    recoverable: !initial.savingLocally,
   });
   const acceptedHash = useRef(window.location.hash);
   const [dark, setDark] = useState(startingTheme() === 'dark');
@@ -285,10 +293,10 @@ export function App() {
     path: string; line: number; column: number; sequence: number;
   } | null>(null);
   const latestSession = useRef({
-    workspace, activeFile, programInput, savingLocally, savedWorkspace, checkpoint,
+    workspace, activeFile, programInput, savingLocally, checkpoint,
   });
   latestSession.current = {
-    workspace, activeFile, programInput, savingLocally, savedWorkspace, checkpoint,
+    workspace, activeFile, programInput, savingLocally, checkpoint,
   };
   const unprotectedWork = hasUnprotectedSessionWork(
     workspace, programInput, savingLocally, savedWorkspace, checkpoint,
@@ -1025,14 +1033,17 @@ export function App() {
   // but only after the user opted into saving. No stdin is ever persisted.
   useEffect(() => {
     const protectDraft = (event: BeforeUnloadEvent) => {
-      let persisted = savedWorkspace;
-      if (savingLocally && (!persisted || !sameWorkspaceContents(workspace, persisted))) {
+      let persisted = lastLocalWrite.current;
+      if (savingLocally && persisted) {
         try {
-          if (!saveLocalWorkspace(window.localStorage, workspace, activeFile)) {
-            persisted = workspace;
+          const storage = window.localStorage;
+          if (!matchesLocalWorkspace(storage, workspace)) {
+            const error = updateLocalWorkspace(storage, persisted, workspace, activeFile);
+            if (!error) lastLocalWrite.current = workspace;
+            persisted = error ? null : workspace;
           }
         } catch {
-          // Storage may be denied; fall through to the browser warning.
+          persisted = null;
         }
       }
       if (hasUnprotectedSessionWork(
@@ -1044,7 +1055,7 @@ export function App() {
     };
     window.addEventListener('beforeunload', protectDraft);
     return () => window.removeEventListener('beforeunload', protectDraft);
-  }, [workspace, activeFile, programInput, savingLocally, savedWorkspace, checkpoint]);
+  }, [workspace, activeFile, programInput, savingLocally, checkpoint]);
 
   // Both legacy #code= and versioned #project= links can navigate in this
   // document. Guard this path too: beforeunload does not fire on hash changes.
@@ -1057,18 +1068,20 @@ export function App() {
         return;
       }
       const session = latestSession.current;
-      let persisted = session.savedWorkspace;
-      if (session.savingLocally &&
-          (!persisted || !sameWorkspaceContents(session.workspace, persisted))) {
+      let persisted = lastLocalWrite.current;
+      if (session.savingLocally && persisted) {
         try {
-          if (!saveLocalWorkspace(
-            window.localStorage, session.workspace, session.activeFile,
+          const storage = window.localStorage;
+          if (matchesLocalWorkspace(storage, session.workspace) || !updateLocalWorkspace(
+            storage, persisted, session.workspace, session.activeFile,
           )) {
             persisted = session.workspace;
-            setSavedWorkspace(session.workspace);
+            rememberLocalWrite(persisted);
+          } else {
+            persisted = null;
           }
         } catch {
-          // Preserve the warning if browser storage failed.
+          persisted = null;
         }
       }
       if (hasUnprotectedSessionWork(
@@ -1105,8 +1118,8 @@ export function App() {
           invalidateExecution();
           setActiveChallenge(null);
           setWorkspace(saved.workspace);
-          setSavedWorkspace(saved.workspace);
-          setCheckpoint({ workspace: saved.workspace, stdin: '', recoverable: true });
+          rememberLocalWrite(saved.workspace);
+          setCheckpoint({ workspace: saved.workspace, stdin: '', recoverable: false });
           setProgramInput('');
           setAllowPrompts(false);
           setEditorSession((number) => number + 1);
@@ -1129,21 +1142,52 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  useEffect(() => {
+    if (!savingLocally) return;
+    function handleStorageChange(event: StorageEvent) {
+      if (event.key !== null && event.key !== LOCAL_WORKSPACE_KEY) return;
+      try {
+        const storage = window.localStorage;
+        if (event.storageArea !== storage) return;
+        const expected = lastLocalWrite.current;
+        if (expected && matchesLocalWorkspace(storage, expected)) return;
+        const current = currentWorkspace.current;
+        if (matchesLocalWorkspace(storage, current)) {
+          rememberLocalWrite(current);
+          return;
+        }
+        rememberLocalWrite(null);
+        setSavingLocally(false);
+        setNotice(LOCAL_WORKSPACE_CONFLICT + ' Local autosave was disabled. Your open code was kept.');
+      } catch {
+        rememberLocalWrite(null);
+        setSavingLocally(false);
+        setNotice('Browser storage is unavailable. Local autosave was disabled. Your open code was kept.');
+      }
+    }
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [savingLocally]);
+
   // Opt-in only: store source after explicit Save locally. Do not upload it.
   useEffect(() => {
     if (!savingLocally) return;
     const timer = window.setTimeout(() => {
       let error: string | null;
       try {
-        error = saveLocalWorkspace(window.localStorage, workspace, activeFile);
+        const expected = lastLocalWrite.current;
+        error = expected
+          ? updateLocalWorkspace(window.localStorage, expected, workspace, activeFile)
+          : LOCAL_WORKSPACE_CONFLICT;
       } catch {
         error = 'Browser storage is unavailable.';
       }
       if (error) {
+        rememberLocalWrite(null);
         setSavingLocally(false);
-        setNotice(error + ' Local autosave was disabled.');
+        setNotice(error + ' Local autosave was disabled. Your open code was kept.');
       } else {
-        setSavedWorkspace(workspace);
+        rememberLocalWrite(workspace);
       }
     }, 350);
     return () => window.clearTimeout(timer);
@@ -1152,7 +1196,18 @@ export function App() {
   function enableLocalSaving() {
     let error: string | null;
     try {
-      error = saveLocalWorkspace(window.localStorage, workspace, activeFile);
+      const storage = window.localStorage;
+      const expected = lastLocalWrite.current;
+      const existing = restoreLocalWorkspace(storage);
+      if (savingLocally && expected) {
+        error = updateLocalWorkspace(storage, expected, workspace, activeFile);
+      } else if (existing && !sameWorkspaceContents(existing.workspace, workspace)) {
+        if (!window.confirm('Replace the saved browser workspace with the open project? ' +
+          'Export the saved project first if you want to keep both.')) return;
+        error = updateLocalWorkspace(storage, existing.workspace, workspace, activeFile);
+      } else {
+        error = saveLocalWorkspace(storage, workspace, activeFile);
+      }
     } catch {
       error = 'Browser storage is unavailable.';
     }
@@ -1160,7 +1215,7 @@ export function App() {
       setNotice(error);
       return;
     }
-    setSavedWorkspace(workspace);
+    rememberLocalWrite(workspace);
     setSavingLocally(true);
     setNotice('Workspace saved on this browser. Future edits will autosave locally; storage is not encrypted.');
   }
@@ -1169,13 +1224,21 @@ export function App() {
     if (!window.confirm('Remove the saved Scarp workspace from this browser? The open editor will stay unchanged.')) return;
     let success = false;
     try {
-      success = forgetLocalWorkspace(window.localStorage);
+      const storage = window.localStorage;
+      const expected = lastLocalWrite.current;
+      if (!expected || !matchesLocalWorkspace(storage, expected)) {
+        rememberLocalWrite(null);
+        setSavingLocally(false);
+        setNotice(LOCAL_WORKSPACE_CONFLICT + ' No saved copy was removed.');
+        return;
+      }
+      success = forgetLocalWorkspace(storage);
     } catch {
       // Security settings can prevent storage access.
     }
     if (success) {
       setSavingLocally(false);
-      setSavedWorkspace(null);
+      rememberLocalWrite(null);
       setCheckpoint({ workspace, stdin: programInput, recoverable: false });
       setNotice('Saved browser copy removed. The open workspace is still available until you leave.');
     } else {
@@ -1189,7 +1252,10 @@ export function App() {
     if (!savingLocally) return true;
     let problem: string | null;
     try {
-      problem = saveLocalWorkspace(window.localStorage, workspace, activeFile);
+      const expected = lastLocalWrite.current;
+      problem = expected
+        ? updateLocalWorkspace(window.localStorage, expected, workspace, activeFile)
+        : LOCAL_WORKSPACE_CONFLICT;
     } catch {
       problem = 'Browser storage is unavailable.';
     }
@@ -1197,7 +1263,7 @@ export function App() {
       setNotice(problem + ' The current workspace was not replaced.');
       return false;
     }
-    setSavedWorkspace(workspace);
+    rememberLocalWrite(workspace);
     return true;
   }
 

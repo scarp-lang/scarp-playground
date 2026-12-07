@@ -191,8 +191,9 @@ describe('line-preserving Scarp source comparison', () => {
   });
 
   it('limits the dynamic programming matrix before it allocates memory', () => {
-    const source = 'line\n'.repeat(1800);
-    const report = compareWorkspaceFiles(workspace(source, source), options());
+    const left = 'left\n'.repeat(1800);
+    const right = 'right\n'.repeat(1800);
+    const report = compareWorkspaceFiles(workspace(left, right), options());
     expect(report.ok).toBe(false);
     if (!report.ok) expect(report.error).toContain('bounded diff matrix');
     expect((1801 * 1801)).toBeGreaterThan(MAX_COMPARE_MATRIX_CELLS);
@@ -342,5 +343,52 @@ describe('bounded textual review excerpt', () => {
       right: 'missing.srp',
     }));
     expect(textFileComparison(result)).toBeNull();
+  });
+});
+
+describe('shared-edge reduction for long comparisons', () => {
+  it('matches an identical 5,000-line file without its full matrix', () => {
+    const source = '// repeat\n'.repeat(4999);
+    expect(compare(source, source)).toMatchObject({
+      matching: 5000, identical: true, leftLines: 5000, rightLines: 5000, hunks: [],
+    });
+  });
+
+  it('keeps absolute editor coordinates after a large normalized prefix', () => {
+    const left = '// prefix \r\n'.repeat(1800) + 'old\n';
+    const right = '// prefix\n'.repeat(1800) + 'new\n';
+    const report = compare(left, right, options({
+      ignoreLineEndings: true, ignoreTrailingWhitespace: true,
+    }));
+    expect(report.matching).toBe(1801);
+    expect(report.hunks[0].rows).toContainEqual({
+      kind: 'changed', leftLine: 1801, rightLine: 1801, leftText: 'old', rightText: 'new',
+    });
+    expect(report.hunks[0].leftStart).toBe(1799);
+  });
+
+  it('retains unequal left/right coordinates through an anchored suffix', () => {
+    const suffix = '// common\n'.repeat(1800);
+    const report = compare('before\n' + suffix, 'after\ninserted\n' + suffix);
+    expect(report).toMatchObject({ matching: 1801, changed: 1, added: 1, removed: 0 });
+    expect(report.hunks[0].rows[2]).toMatchObject({
+      kind: 'same', leftLine: 2, rightLine: 3, leftText: '// common', rightText: '// common',
+    });
+  });
+
+  it('does not re-anchor previously accepted repeated-line alignments', () => {
+    const report = compare('first\nb\n', 'b\na\nb\n', options({ context: 0 }));
+    expect(report.hunks.flatMap(hunk => hunk.rows)).toContainEqual({
+      kind: 'added', leftLine: null, rightLine: 3, leftText: null, rightText: 'b',
+    });
+  });
+
+  it('still rejects a changed middle that exceeds the original matrix budget', () => {
+    const common = 'same\n'.repeat(100);
+    const result = compareWorkspaceFiles(workspace(
+      common + 'a\n'.repeat(1200) + common,
+      common + 'b\n'.repeat(1200) + common,
+    ), options());
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('bounded diff matrix') });
   });
 });

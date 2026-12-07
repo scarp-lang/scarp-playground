@@ -243,9 +243,17 @@ test('switching built-in examples preserves saved projects until explicitly save
   await page.getByRole('button', { name: 'Run code' }).click();
   await expect(page.locator('.stdout')).toHaveText('42\n', { timeout: 30_000 });
 
-  // Intentional replacement still works: Save locally is the explicit opt-in.
+  // Intentional replacement now also requires accepting the conflict prompt.
   await loadExample(page, /Sampled calculus/);
-  await page.getByRole('button', { name: 'Save locally' }).click();
+  const replacement = page.waitForEvent('dialog').then(async dialog => {
+    try {
+      expect(dialog.type()).toBe('confirm');
+      expect(dialog.message()).toContain('Replace the saved browser workspace');
+    } finally {
+      await dialog.accept();
+    }
+  });
+  await Promise.all([replacement, page.getByRole('button', { name: 'Save locally' }).click()]);
   await page.reload();
   await expect(page.getByRole('tab', { name: /math.srp/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Run code' }).click();

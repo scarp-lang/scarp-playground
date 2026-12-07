@@ -98,3 +98,26 @@ test('source comparison is reachable from mobile keyboard commands', async ({ pa
   await panel.getByRole('button', { name: 'Compare selected source files' }).click();
   await expect(panel.getByLabel('Source file comparison summary')).toContainText('1 modified');
 });
+
+test('a long shared suffix fits a one-line comparison without running the compiler', async ({ page }) => {
+  const tail = '// common\n'.repeat(1800);
+  await page.goto('./');
+  const project = {
+    format: 'scarp-playground-workspace', version: 1,
+    workspace: { entry: 'main.srp', files: {
+      'main.srp': 'print(10);\n' + tail, 'lib/other.srp': 'print(20);\n' + tail,
+    } },
+    activeFile: 'main.srp',
+  };
+  page.once('dialog', dialog => void dialog.accept());
+  await page.getByLabel('Import project JSON').setInputFiles({
+    name: 'shared-suffix.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project), 'utf8'),
+  });
+  await expect(page.locator('.notice')).toContainText('Imported');
+  const panel = await openComparison(page);
+  await panel.getByRole('button', { name: 'Compare selected source files' }).click();
+  await expect(panel.getByLabel('Source file comparison summary')).toContainText('1 modified');
+  await expect(panel.getByLabel('Left file comparison line 1')).toContainText('print(10)');
+  await expect(panel.getByLabel('Right file comparison line 1')).toContainText('print(20)');
+});
