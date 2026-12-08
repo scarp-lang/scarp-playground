@@ -73,3 +73,74 @@ describe('project sharing without a server', () => {
     }, 'main.srp')).toBeNull();
   });
 });
+
+describe('compact source-only sharing', () => {
+  const root = 'https://example.test';
+  const path = '/playground/';
+  const activeFile = 'lib/math.srp';
+  const unicodeProject: Workspace = {
+    ...project,
+    files: {
+      ...project.files,
+      'main.srp': project.files['main.srp'] + '\n// ' + 'नमस्ते 🌏'.repeat(220),
+    },
+  };
+  const compact = (text: string) =>
+    '#project-b64=' + Buffer.from(text, 'utf8').toString('base64url');
+  const body = (workspace: Workspace) => JSON.stringify({
+    format: 'scarp-playground-workspace', version: 1, workspace, activeFile,
+  });
+
+  it('falls back to compact UTF-8 only when the percent-encoded URL would exceed the limit', () => {
+    const oldUrl = root + path + '#project=' + encodeURIComponent(body(unicodeProject));
+    expect(oldUrl.length).toBeGreaterThan(MAX_SHARE_URL_CHARS);
+    const url = makeWorkspaceShareUrl(root, path, unicodeProject, activeFile)!;
+    expect(url.length).toBeLessThanOrEqual(MAX_SHARE_URL_CHARS);
+    expect(new URL(url).hash).toMatch(/^#project-b64=[A-Za-z0-9_-]+$/);
+    expect(readSharedWorkspace(new URL(url).hash)).toEqual({ workspace: unicodeProject, activeFile });
+    expect(makeWorkspaceShareUrl(root, path, {
+      ...unicodeProject,
+      files: Object.fromEntries(Object.entries(unicodeProject.files).reverse()),
+    }, activeFile)).toBe(url);
+  });
+
+  it('accepts a compact URL exactly at the full-length limit and rejects one more character', () => {
+    const url = makeWorkspaceShareUrl(root, path, unicodeProject, activeFile)!;
+    const atLimit = path + 'x'.repeat(MAX_SHARE_URL_CHARS - url.length);
+    const exact = makeWorkspaceShareUrl(root, atLimit, unicodeProject, activeFile);
+    expect(exact?.length).toBe(MAX_SHARE_URL_CHARS);
+    expect(new URL(exact!).hash).toBe(new URL(url).hash);
+    expect(makeWorkspaceShareUrl(root, atLimit + 'x', unicodeProject, activeFile)).toBeNull();
+  });
+
+  it('rejects oversized, malformed and noncanonical fragments and invalid UTF-8', () => {
+    const valid = compact(body(project));
+    expect(readSharedWorkspace(valid)).toEqual({ workspace: project, activeFile });
+    for (const hash of [
+      valid + '=', valid + '\n', valid.replace('=', '=%'),
+      '#project-b64=A', '#project-b64=AB', '#project-b64=@@@@',
+      '#project-b64=_w', '#project-b64=' + 'x'.repeat(MAX_SHARE_URL_CHARS),
+      compact('\ufeff' + body(project)), compact('{'),
+    ]) expect(readSharedWorkspace(hash)).toBeNull();
+    // Changing only unused trailing bits keeps the decoded bytes identical
+    // under permissive decoders, but must not be accepted as a second spelling.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let paddedJson = body(project) + ' ';
+    while (Buffer.byteLength(paddedJson) % 3 === 0) paddedJson += ' ';
+    const canonical = compact(paddedJson);
+    expect(readSharedWorkspace(canonical)).not.toBeNull();
+    const noncanonical = canonical.slice(0, -1) + alphabet[alphabet.indexOf(canonical.at(-1)!) + 1];
+    expect(Buffer.from(noncanonical.split('=')[1], 'base64url')).toEqual(Buffer.from(paddedJson));
+    expect(readSharedWorkspace(noncanonical)).toBeNull();
+  });
+
+  it('keeps portable validation on the compact decoding path', () => {
+    expect(readSharedWorkspace(compact(body(project).replace('"version":1', '"version":2')))).toBeNull();
+    expect(readSharedWorkspace(compact(body({
+      entry: '../escape.srp', files: { '../escape.srp': 'print(1);' },
+    })))).toBeNull();
+    expect(readSharedWorkspace(compact(body({
+      ...project, files: { ...project.files, 'main.srp': '\ud800' },
+    })))).toBeNull();
+  });
+});

@@ -1046,7 +1046,7 @@ export function App() {
     return () => window.removeEventListener('beforeunload', protectDraft);
   }, [workspace, activeFile, programInput, savingLocally, savedWorkspace, checkpoint]);
 
-  // Both legacy #code= and versioned #project= links can navigate in this
+  // Source-only share links can navigate in this
   // document. Guard this path too: beforeunload does not fire on hash changes.
   useEffect(() => {
     const onHashChange = () => {
