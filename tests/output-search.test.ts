@@ -35,6 +35,20 @@ describe('literal output search with safe Unicode coordinates', () => {
     expect(searchOutputLine('HELLO hello', 'HeLlO', true, false, 5)).toEqual([]);
   });
 
+  it.each(['ΟΣ', 'ος', 'οσ'])(
+    'matches both Greek sigma forms for %s with original output coordinates',
+    (query) => {
+      const report = success('😀 ΟΣ ος οσ ΟΣΑ', '', query, { wholeWord: true });
+      expect(report.hits.map(hit => [hit.column, hit.endColumn, hit.match]))
+        .toEqual([[4, 6, 'ΟΣ'], [7, 9, 'ος'], [10, 12, 'οσ']]);
+    },
+  );
+
+  it('keeps case-sensitive Greek text literal', () => {
+    const report = success('ΟΣ ος οσ ΟΣΑ', '', 'ΟΣ', { wholeWord: true, caseSensitive: true });
+    expect(report.hits.map(hit => hit.match)).toEqual(['ΟΣ']);
+  });
+
   it('supports Unicode whole-word boundaries in mixed-language output', () => {
     expect(searchOutputLine('foo foobar foo_bar foo', 'foo', false, true, 10)).toEqual([
       { start: 0, end: 3 }, { start: 19, end: 22 },

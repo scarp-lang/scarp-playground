@@ -1,3 +1,4 @@
+import { foldLiteralLine, foldLiteralQuery } from './literal-search-case';
 import { isUtf8Text } from './utf8';
 import { validateWorkspace, validPath, type Workspace } from './workspace';
 
@@ -38,7 +39,7 @@ export type AdvancedSourceSearchResult =
 
 type Token = { value: string; excluded: boolean; separator: boolean };
 type Match = Readonly<{ start: number; end: number }>;
-type FoldedLine = Readonly<{ text: string; offsets: number[]; ends: number[] }>;
+
 
 function invalid(error: string): ParsedAdvancedQuery {
   return { ok: false, error };
@@ -142,23 +143,6 @@ export function parseAdvancedSourceQuery(query: string): ParsedAdvancedQuery {
   return { ok: true, clauses, positives, exclusions };
 }
 
-function foldedLine(source: string): FoldedLine {
-  let text = '';
-  let offset = 0;
-  const offsets: number[] = [];
-  const ends: number[] = [];
-  for (const scalar of source) {
-    const lower = scalar.toLowerCase();
-    for (let i = 0; i < lower.length; i++) {
-      offsets.push(offset);
-      ends.push(offset + scalar.length);
-    }
-    text += lower;
-    offset += scalar.length;
-  }
-  return { text, offsets, ends };
-}
-
 function wordCharacter(scalar: string | undefined): boolean {
   return scalar !== undefined && /[\p{L}\p{M}\p{N}_]/u.test(scalar);
 }
@@ -179,16 +163,16 @@ export function findAdvancedLiteral(
   wholeWord: boolean, maxResults = MAX_ADVANCED_SOURCE_HITS + 1,
 ): Match[] {
   if (!term || maxResults <= 0) return [];
-  const fold = caseSensitive ? null : foldedLine(source);
+  const fold = caseSensitive ? null : foldLiteralLine(source);
   const haystack = fold ? fold.text : source;
-  const needle = caseSensitive ? term : term.toLowerCase();
+  const needle = caseSensitive ? term : foldLiteralQuery(term);
   if (!needle) return [];
   const matches: Match[] = [];
   for (let from = 0; from < haystack.length;) {
     const at = haystack.indexOf(needle, from);
     if (at < 0) break;
     from = at + Math.max(1, needle.length);
-    const start = fold ? fold.offsets[at] : at;
+    const start = fold ? fold.starts[at] : at;
     const end = fold ? fold.ends[at + needle.length - 1] : at + needle.length;
     if (start === undefined || end === undefined || end <= start ||
         (wholeWord && !wordBoundary(source, start, end))) continue;

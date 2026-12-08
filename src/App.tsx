@@ -599,6 +599,16 @@ export function App() {
     setCapturedRun(null);
   }
 
+  // All accepted input changes (manual edits, prompt mode, presets) retire
+  // the output and capture for the previous buffered input. Loading the exact
+  // same input/mode is not a state change.
+  function replaceProgramInput(input: string, prompts: boolean) {
+    if (input === programInput && prompts === allowPrompts) return;
+    invalidateExecution();
+    setProgramInput(input);
+    setAllowPrompts(prompts);
+  }
+
   // Component teardown must also stop an in-flight browser worker.
   useEffect(() => () => {
     executionScope.current.invalidate();
@@ -657,7 +667,9 @@ export function App() {
         // A failed optional history chunk must not replace a successful
         // compiler result with an execution error.
       }
-      // Navigate only to a valid source span from this exact execution snapshot.
+      // Optional capture/history imports can outlive an editor replacement.
+      // Validate the execution again before moving the current editor cursor.
+      if (!executionScope.current.isCurrent(execution)) return;
       const target = !response.ok
         ? diagnosticNavigationPosition(workspace.files, response.diagnostic, response.diagnostic?.primary)
         : null;
@@ -1046,7 +1058,7 @@ export function App() {
     return () => window.removeEventListener('beforeunload', protectDraft);
   }, [workspace, activeFile, programInput, savingLocally, savedWorkspace, checkpoint]);
 
-  // Both legacy #code= and versioned #project= links can navigate in this
+  // Source-only share links can navigate in this
   // document. Guard this path too: beforeunload does not fire on hash changes.
   useEffect(() => {
     const onHashChange = () => {
@@ -1208,6 +1220,7 @@ export function App() {
     const next = { entry: project.workspace.entry, files: { ...project.workspace.files } };
     invalidateExecution();
     setSavingLocally(false);
+    setActiveChallenge(null);
     setWorkspace(next);
     setCheckpoint({ workspace: next, stdin: '', recoverable: false });
     setProgramInput('');
@@ -2823,16 +2836,12 @@ export function App() {
                   setNotice('Program input must be valid Unicode within 16 KiB of UTF-8. Previous input was kept.');
                   return;
                 }
-                invalidateExecution();
-                setProgramInput(edit.value);
+                replaceProgramInput(edit.value, allowPrompts);
               }} />
             <label htmlFor="scarp-allow-prompts" className="stdin-prompt-toggle">
               <input id="scarp-allow-prompts" type="checkbox"
                 checked={allowPrompts}
-                onChange={event => {
-                  invalidateExecution();
-                  setAllowPrompts(event.target.checked);
-                }} />
+                onChange={event => replaceProgramInput(programInput, event.target.checked)} />
               Enable prompt functions with supplied input
             </label>
             <p>Run always supplies text above to read_line(). With this option,
@@ -2868,8 +2877,7 @@ export function App() {
             <InputPresetsPanel workspace={workspace} currentInput={programInput}
               currentAllowPrompts={allowPrompts} library={inputPresets}
               onChange={setInputPresets} onLoad={(input, prompts) => {
-                setProgramInput(input);
-                setAllowPrompts(prompts);
+                replaceProgramInput(input, prompts);
                 setInputPresetsOpen(false);
                 setNotice('Loaded a buffered input preset. Run code explicitly to execute.');
               }} onClose={() => setInputPresetsOpen(false)} />
