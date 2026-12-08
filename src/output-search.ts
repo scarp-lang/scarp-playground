@@ -1,3 +1,4 @@
+import { foldLiteralLine, foldLiteralQuery } from './literal-search-case';
 import { isUtf8Text } from './utf8';
 import { MAX_OUTPUT_BYTES } from './runner/protocol';
 
@@ -36,23 +37,6 @@ export type OutputSearchReport =
   | { ok: false; error: string };
 
 type Match = Readonly<{ start: number; end: number }>;
-type Fold = { content: string; starts: number[]; ends: number[] };
-
-function fold(source: string): Fold {
-  let content = '';
-  const starts: number[] = [], ends: number[] = [];
-  let offset = 0;
-  for (const scalar of source) {
-    const lower = scalar.toLowerCase();
-    for (let i = 0; i < lower.length; i++) {
-      starts.push(offset);
-      ends.push(offset + scalar.length);
-    }
-    content += lower;
-    offset += scalar.length;
-  }
-  return { content, starts, ends };
-}
 
 function wordCharacter(character: string | undefined): boolean {
   return character !== undefined && /[\p{L}\p{M}\p{N}_]/u.test(character);
@@ -73,9 +57,9 @@ export function searchOutputLine(
   requireWholeWord: boolean, limit: number,
 ): Match[] {
   if (!query || limit < 1) return [];
-  const mapping = caseSensitive ? null : fold(line);
-  const haystack = mapping ? mapping.content : line;
-  const needle = caseSensitive ? query : query.toLowerCase();
+  const mapping = caseSensitive ? null : foldLiteralLine(line);
+  const haystack = mapping ? mapping.text : line;
+  const needle = caseSensitive ? query : foldLiteralQuery(query);
   if (!needle) return [];
   const matches: Match[] = [];
   for (let from = 0; from < haystack.length;) {

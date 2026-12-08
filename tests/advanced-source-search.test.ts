@@ -125,6 +125,18 @@ describe('advanced source-search expression parser', () => {
 });
 
 describe('literal matching and exact editor coordinates', () => {
+  it.each(['ΟΣ', 'ος', 'οσ'])('matches Greek sigma spelling %s at exact ranges', (query) => {
+    expect(findAdvancedLiteral('😀 ΟΣ ος οσ ΟΣΑ', query, false, true)).toEqual([
+      { start: 3, end: 5 }, { start: 6, end: 8 }, { start: 9, end: 11 },
+    ]);
+  });
+
+  it('applies caseless sigma matching to excluded terms without merging words', () => {
+    const project = workspace('// item ΟΣ\n// item ΟΣΑ\n// item ος\n// item οσ');
+    const result = search('item -ΟΣ', { wholeWord: true }, project);
+    expect(result.hits.map(hit => hit.line)).toEqual([2]);
+  });
+
   it('returns two non-overlapping UTF-16 ranges', () => {
     expect(findAdvancedLiteral('abc abc', 'abc', true, false)).toEqual([
       { start: 0, end: 3 }, { start: 4, end: 7 },
