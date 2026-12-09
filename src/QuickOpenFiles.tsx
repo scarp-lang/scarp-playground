@@ -38,6 +38,11 @@ export function QuickOpenFiles({ paths, entry, activeFile, initialQuery = '', on
   }, []);
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
+    // Let input methods finish or cancel composition without changing the file.
+    if (event.nativeEvent.isComposing) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();

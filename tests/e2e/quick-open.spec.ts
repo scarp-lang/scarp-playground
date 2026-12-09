@@ -87,3 +87,28 @@ test('quick-open search and file choices stay accessible on a narrow viewport', 
   await expect(page.getByRole('tab', { name: /math.srp/ }))
     .toHaveAttribute('aria-selected', 'true');
 });
+
+test('Quick Open leaves composition keys to the input method until composition ends', async ({ page }) => {
+  await page.goto('./');
+  await loadExample(page, /Import a module/);
+  await page.getByRole('button', { name: 'Quick open' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Quick open Scarp file' });
+  const input = dialog.getByRole('combobox', { name: 'Find .srp file' });
+  const main = dialog.getByRole('option', { name: /main.srp/ });
+  const math = dialog.getByRole('option', { name: /math.srp/ });
+  await expect(main).toHaveAttribute('aria-selected', 'true');
+  for (const key of ['ArrowDown', 'ArrowUp', 'Escape', 'Enter']) {
+    const notCancelled = await input.evaluate((element, key) =>
+      element.dispatchEvent(new KeyboardEvent('keydown', {
+        key, bubbles: true, cancelable: true, isComposing: true,
+      })), key);
+    expect(notCancelled, key + ' should be available to the input method').toBe(true);
+    await expect(dialog).toBeVisible();
+    await expect(main).toHaveAttribute('aria-selected', 'true');
+  }
+  await input.press('ArrowDown');
+  await expect(math).toHaveAttribute('aria-selected', 'true');
+  await input.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /math.srp/ })).toHaveAttribute('aria-selected', 'true');
+});
