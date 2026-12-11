@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Workspace } from './workspace';
 import {
   MAX_SOURCE_BOOKMARKS, addSourceBookmark, renameSourceBookmark,
@@ -31,6 +31,17 @@ export function SourceBookmarksPanel({
     (bookmark.label + ' ' + bookmark.point.path + ':' + bookmark.point.line)
       .toLocaleLowerCase().includes(query.toLocaleLowerCase())),
   [bookmarks, query]);
+
+  useEffect(() => {
+    // Deleted, cleared, or pruned bookmarks may release an ID for reuse.
+    // Retain unfinished edits only for bookmarks that still exist.
+    const liveIds = new Set(bookmarks.map(bookmark => String(bookmark.id)));
+    setDrafts(previous => {
+      const entries = Object.entries(previous);
+      const retained = entries.filter(([id]) => liveIds.has(id));
+      return retained.length === entries.length ? previous : Object.fromEntries(retained);
+    });
+  }, [bookmarks]);
 
   function addAtCursor() {
     const point = getCursorPosition();

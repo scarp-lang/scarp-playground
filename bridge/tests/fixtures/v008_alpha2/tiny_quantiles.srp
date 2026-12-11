@@ -1,0 +1,5 @@
+// One and two minimum subnormal units meet halfway at 1.5 units.
+// Ties-to-even chooses two units, for both median and a half rank.
+print(median([5e-324, 1e-323]));
+print(quantile([5e-324, 1e-323, 1.5e-323], 0.25));
+print(median([-1e-323, -5e-324]));

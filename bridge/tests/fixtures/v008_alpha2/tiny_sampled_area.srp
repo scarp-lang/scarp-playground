@@ -1,0 +1,7 @@
+// The reading is five minimum binary64 subnormals and the width
+// is one quarter. The exact trapezoid is 5/8 of one unit, so its
+// rounded value is one unit even though halving the reading first loses it.
+bind times = [0.0, 0.25];
+bind readings = [2.5e-323, 0.0];
+print(sample_area(times, readings));
+print(sample_cumulative_area(times, readings));

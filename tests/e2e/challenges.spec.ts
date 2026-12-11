@@ -44,3 +44,47 @@ test('filter exercises and inspect public solutions on a narrow screen', async (
   await expect(panel.getByText('No matching challenges.')).toBeVisible();
   expect(await page.locator('body').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+test('cancel the active challenge while its catalogue entry is filtered out', async ({ page }) => {
+  let releaseWorker!: () => void;
+  const workerGate = new Promise<void>(resolve => { releaseWorker = resolve; });
+  // Delay only startup of the real compiler Worker. No response is mocked and
+  // after cancellation the next operation uses the pinned compiler normally.
+  await page.route('**/assets/worker-*.js', async route => {
+    await workerGate;
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Learning challenges', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Learning challenges' });
+    await panel.getByLabel('Choose challenge').selectOption('echo-name');
+    page.once('dialog', dialog => dialog.accept());
+    await panel.getByRole('button', { name: 'Load starter' }).click();
+    const editor = page.locator('.monaco-editor textarea.inputarea');
+    await editor.focus();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.insertText('print(read_line());');
+    const workerStarted = page.waitForRequest('**/assets/worker-*.js');
+    await panel.getByRole('button', { name: 'Run challenge cases' }).click();
+    await workerStarted;
+    await panel.getByLabel('Search challenges').fill('nothing matches');
+    await expect(panel.getByText('No matching challenges.')).toBeVisible();
+    const stop = panel.getByRole('button', { name: 'Stop challenge', exact: true });
+    await expect(stop).toBeVisible({ timeout: 2_000 });
+    await expect(panel.getByText('Completed 0 of 3 cases', { exact: false })).toBeVisible();
+    await stop.focus();
+    await page.keyboard.press('Enter');
+    await expect(stop).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Stop tests', exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Challenge results' })).toHaveCount(0);
+
+    releaseWorker();
+    await panel.getByLabel('Search challenges').fill('');
+    await panel.getByRole('button', { name: 'Run challenge cases' }).click();
+    await expect(panel.getByRole('region', { name: 'Challenge results' }))
+      .toContainText('3 of 3 passed', { timeout: 45_000 });
+  } finally {
+    releaseWorker();
+  }
+});

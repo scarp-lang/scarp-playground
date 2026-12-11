@@ -22,12 +22,17 @@ The [learning challenges](docs/learning-challenges.md) provide compiler-backed p
 | --- | --- |
 | Playground live website | Unreleased development preview from `main` |
 | Latest published Playground tag | **v0.0.2** (alpha pre-release) |
-| Scarp compiler | **v0.0.8-alpha.1** (published prerelease) |
-| Pinned compiler revision | `1fb543716cdac3ecf99d271a071c3129cfc6ab86` |
+| Scarp compiler | **v0.0.8-alpha.2** (published prerelease) |
+| Pinned compiler revision | `65dd873ef80347ca31b29b2e0e7b3d798337a568` |
 | Execution mode | Browser Rust/WebAssembly in a disposable Web Worker |
 | Source format | UTF-8 .srp, in-memory imports relative to the file |
 | Native compilation | **Not supported** by this preview |
 | Backend execution service | **None** |
+
+The v0.0.8-alpha.2 bridge adds two examples for tiny sampled areas and
+nearest-even median/quantile midpoints, plus a regression for nominal
+annotation complexity diagnostics. These use the published interpreter
+source, not native release binaries. See [the alpha.2 browser integration](docs/compiler-v008-alpha2.md).
 
 The v0.0.8-alpha.1 integration candidate adds Option-returning collection lookups and generic MapKey examples. Browser compatibility requires exact-head native, WASM and three-engine CI. Native release packages are not used for browser execution.
 

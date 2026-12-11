@@ -6,6 +6,7 @@ const sharedBrowserTests = [
   '**/compiler-v007-alpha1.spec.ts',
   '**/compiler-v007-alpha2.spec.ts',
   '**/compiler-v007-alpha5.spec.ts',
+  '**/compiler-v008-alpha2.spec.ts',
   '**/browser-run-details.spec.ts',
   '**/bigint-capacity.spec.ts',
   '**/resource-limits.spec.ts',

@@ -25,6 +25,15 @@ suite and discard stale results. Editing case configuration clears
 the report. The suite and results are session-only by default, never included
 in source ZIP, project JSON, sharing or local workspace persistence.
 
+## Review a captured Run
+
+Use **Preview last Run as test case** to inspect a captured execution before
+adding it to the suite. If the program writes both stdout and stderr, the
+preview labels both streams separately; it does not try to reconstruct their
+interleaving. Each input or expected-result excerpt is limited to 256 UTF-8
+bytes, including any stream labels and truncation marker. Adding the reviewed
+case keeps the original complete input and expected streams.
+
 ## Separate case files
 
 Use **Export test cases** to explicitly download a versioned, unencrypted

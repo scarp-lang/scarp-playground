@@ -675,6 +675,9 @@ mod v007_alpha5;
 mod v008_alpha1;
 
 #[cfg(test)]
+mod v008_alpha2;
+
+#[cfg(test)]
 mod bigint_capacity;
 
 #[cfg(test)]

@@ -50,6 +50,10 @@ export function ChallengePanel({ active, busy, running, progress, report,
     </div>
     <p role="status">{filtered.length} of {challenges.length} challenges</p>
     {active && <p className="challenge-active">Active challenge: {active.title}. Tests run against the current workspace.</p>}
+    {running && active && <div className="test-case-actions" role="group" aria-label="Active challenge execution">
+      <p role="status">Running {active.title}. Completed {progress} of {active.cases.length} cases…</p>
+      <button type="button" onClick={onStop}>Stop challenge</button>
+    </div>}
     {filtered.length === 0 ? <p>No matching challenges.</p> : <>
       <label className="challenge-selection">Choose challenge<select value={challenge.id}
         onChange={event => setSelected(event.target.value)}>
@@ -81,10 +85,9 @@ export function ChallengePanel({ active, busy, running, progress, report,
           <button type="button" disabled={busy} onClick={() => onLoad(challenge)}>
             {loaded ? 'Reset starter' : 'Load starter'}
           </button>
-          {loaded && (running ? <button type="button" onClick={onStop}>Stop challenge</button> :
-            <button type="button" className="button-primary" disabled={busy} onClick={onRun}>Run challenge cases</button>)}
+          {loaded && !running &&
+            <button type="button" className="button-primary" disabled={busy} onClick={onRun}>Run challenge cases</button>}
         </div>
-        {loaded && running && <p role="status">Completed {progress} of {challenge.cases.length} cases…</p>}
         {visibleReport && <section className="test-case-report" aria-label="Challenge results">
           <h3>{passed} of {visibleReport.total} passed</h3>
           {visibleReport.state === 'complete' && passed === visibleReport.total && passed > 0 &&
