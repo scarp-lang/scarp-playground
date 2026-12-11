@@ -109,6 +109,7 @@ describe('reviewed regression test case creation', () => {
     });
     expect(result.preview.kind).toBe('output');
     expect(result.preview.sourceFiles).toBe(2);
+    expect(result.preview.expectedExcerpt).toBe('stdout:\nHello\nstderr:\nwarning\n');
   });
 
   it('captures a real compiler diagnostic code as an exact expected error', () => {
@@ -191,7 +192,9 @@ describe('reviewed regression test case creation', () => {
     const result = previewRunAsTestCase(source, [newTestCase()], captured);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.preview.inputExcerpt.length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES + 1);
+      expect(new TextEncoder().encode(result.preview.inputExcerpt).length)
+        .toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES);
+      expect(result.preview.inputExcerpt).toBe('😀'.repeat(63) + '…');
       expect(result.cases[1].stdin).toBe('😀'.repeat(300));
     }
   });
@@ -200,10 +203,30 @@ describe('reviewed regression test case creation', () => {
     const result = preview(passed('x'.repeat(1500)));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.preview.expectedExcerpt.length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES + 1);
+    expect(new TextEncoder().encode(result.preview.expectedExcerpt).length)
+      .toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES);
     const expected = result.cases[1].expected;
     expect(expected.kind).toBe('output');
     if (expected.kind === 'output') expect(expected.stdout.length).toBe(1500);
+  });
+
+  it('does not truncate a single stream that fits the exact UTF-8 review budget', () => {
+    const text = '😀'.repeat(MAX_CAPTURE_REVIEW_BYTES / 4);
+    const result = preview(passed(text));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.preview.expectedExcerpt).toBe(text);
+  });
+
+  it('reserves room for both full-size streams without altering saved output', () => {
+    const stdout = '😀'.repeat(127) + '\r\n';
+    const stderr = '界'.repeat(129);
+    const result = preview(passed(stdout, stderr));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.preview.expectedExcerpt).toMatch(/^stdout:\n😀+…\nstderr:\n界+…$/u);
+    expect(new TextEncoder().encode(result.preview.expectedExcerpt).length)
+      .toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES);
+    expect(result.cases[1].expected).toEqual({ kind: 'output', stdout, stderr });
   });
 
   it('never stores source files or stdio in preview metadata', () => {

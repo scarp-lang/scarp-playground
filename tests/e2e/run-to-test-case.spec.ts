@@ -58,3 +58,26 @@ test('a page reload does not reconstruct a private capture of a previous compile
   await expect(page.getByRole('button', { name: 'Preview last Run as test case' }))
     .toBeDisabled();
 });
+
+test('review shows bounded stdout and stderr without truncating the saved case', async ({ page }) => {
+  const source = 'print("' + '😀'.repeat(90) + '"); eprint("' + '界'.repeat(110) + '");';
+  await page.goto('./#code=' + encodeURIComponent(source));
+  await page.getByRole('button', { name: 'Run code' }).click();
+  await expect(page.locator('.stdout')).toContainText('😀'.repeat(90), { timeout: 30_000 });
+  await expect(page.locator('.stderr')).toContainText('界'.repeat(110));
+  await page.getByRole('button', { name: 'Test cases' }).click();
+  const panel = page.getByRole('region', { name: 'Program test cases' });
+  await panel.getByRole('button', { name: 'Preview last Run as test case' }).click();
+  const preview = panel.getByLabel('Captured Run preview');
+  await preview.getByText('Inspect expected output / diagnostic excerpt').click();
+  const excerpt = await preview.locator('pre').last().textContent();
+  expect(excerpt).toMatch(/^stdout:\n😀+…\nstderr:\n界+…$/u);
+  expect(new TextEncoder().encode(excerpt ?? '').byteLength).toBeLessThanOrEqual(256);
+
+  page.once('dialog', dialog => void dialog.accept());
+  await preview.getByRole('button', { name: 'Add reviewed captured test' }).click();
+  await panel.getByRole('button', { name: 'Run test cases' }).click();
+  await expect(panel.getByLabel('Test case results')).toContainText(
+    'Captured run 1 — passed', { timeout: 30_000 },
+  );
+});

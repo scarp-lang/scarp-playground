@@ -34,12 +34,35 @@ export type RunCapturePlan = { ok: true; cases: TestCase[]; preview: RunCaptureP
 
 function invalid(error: string): RunCapturePlan { return { ok: false, error }; }
 
-function excerpt(value: string): string {
-  if (value.length <= MAX_CAPTURE_REVIEW_BYTES) return value;
-  let end = MAX_CAPTURE_REVIEW_BYTES;
-  const code = value.charCodeAt(end - 1);
-  if (code >= 0xd800 && code <= 0xdbff) end--;
-  return value.slice(0, end) + '…';
+const ELLIPSIS = '…';
+const ELLIPSIS_BYTES = 3;
+
+/** Count UTF-8 bytes, including the marker, without cutting a Unicode scalar. */
+function excerpt(value: string, limit = MAX_CAPTURE_REVIEW_BYTES): string {
+  if (measureUtf8(value, limit).ok) return value;
+  let end = 0;
+  let remaining = limit - ELLIPSIS_BYTES;
+  for (const scalar of value) {
+    const point = scalar.codePointAt(0)!;
+    const bytes = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    if (bytes > remaining) break;
+    remaining -= bytes;
+    end += scalar.length;
+  }
+  return value.slice(0, end) + ELLIPSIS;
+}
+
+function outputExcerpt(stdout: string, stderr: string): string {
+  if (!stdout || !stderr) return excerpt(stdout || stderr);
+  // Keep both streams visible rather than spending the whole budget on stdout.
+  // Like the console transcript, label streams without implying their order.
+  const stdoutLabel = 'stdout:\n';
+  const stderrLabel = 'stderr:\n';
+  const contentBudget = MAX_CAPTURE_REVIEW_BYTES - stdoutLabel.length - stderrLabel.length - 1;
+  const stdoutBudget = Math.floor(contentBudget / 2);
+  const first = excerpt(stdout, stdoutBudget);
+  return stdoutLabel + first + (first.endsWith('\n') ? '' : '\n') +
+    stderrLabel + excerpt(stderr, contentBudget - stdoutBudget);
 }
 
 function nextCaseName(existing: readonly TestCase[]): string | null {
@@ -103,11 +126,15 @@ export function previewRunAsTestCase(
       return invalid('Captured output is too large for an exact 16 KiB test expectation.');
     }
     expected = { kind: 'output', stdout: response.stdout, stderr: response.stderr };
-    expectedPreview = response.stdout || response.stderr;
+    expectedPreview = outputExcerpt(response.stdout, response.stderr);
   } else if (response.diagnostic && typeof response.diagnostic.code === 'string' &&
       /^E[0-9]{4}$/.test(response.diagnostic.code)) {
     expected = { kind: 'diagnostic', code: response.diagnostic.code };
-    expectedPreview = response.diagnostic.code + ': ' + response.diagnostic.message;
+    const diagnosticText = response.diagnostic.code + ': ' + response.diagnostic.message;
+    if (!measureUtf8(diagnosticText, Number.MAX_SAFE_INTEGER).ok) {
+      return invalid('Captured preview contains invalid Unicode.');
+    }
+    expectedPreview = excerpt(diagnosticText);
   } else {
     return invalid('Only successful outputs or compiler-coded diagnostics can become test cases.');
   }
@@ -117,8 +144,6 @@ export function previewRunAsTestCase(
   };
   const next = validateTestCases([...existing.cases, item]);
   if (!next.ok) return invalid(next.error);
-  const measured = measureUtf8(expectedPreview, Number.MAX_SAFE_INTEGER);
-  if (!measured.ok) return invalid('Captured preview contains invalid Unicode.');
   const expectedBytes = expected.kind === 'output'
     ? new TextEncoder().encode(expected.stdout).byteLength +
       new TextEncoder().encode(expected.stderr).byteLength
@@ -134,7 +159,7 @@ export function previewRunAsTestCase(
       sourceFiles: Object.keys(workspace.files).length,
       promptsAllowed: item.allowPrompts,
       inputExcerpt: excerpt(item.stdin),
-      expectedExcerpt: excerpt(expectedPreview),
+      expectedExcerpt: expectedPreview,
     },
   };
 }
