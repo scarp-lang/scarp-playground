@@ -60,7 +60,12 @@ import type { Challenge } from './challenges/model';
 const ChallengePanel = lazy(() => import('./ChallengePanel').then(module => ({ default: module.ChallengePanel })));
 import { newTestCase, runTestCases, type TestCase, type SuiteReport } from './runner/test-cases';
 import type { InputPresetLibrary } from './input-presets';
-import { consoleTranscript, consoleOperationSubtitle, type ConsoleMode } from './runner/transcript';
+import { consoleTranscript, consoleTranscriptParts, consoleOperationSubtitle, type ConsoleMode } from './runner/transcript';
+import { capturedTranscriptBytes, CAPTURE_PICKER_OPTIONS, MAX_MEMORY_DOWNLOAD_BYTES,
+  type CapturePicker } from './runner/captured-export-budget';
+const OutputManagementPanel = lazy(() => import('./OutputManagementPanel').then(module => ({ default: module.OutputManagementPanel })));
+const CapturedOutputPreview = lazy(() => import('./OutputManagementPanel').then(module => ({ default: module.CapturedOutputPreview })));
+const OutputSaveStatus = lazy(() => import('./OutputManagementPanel').then(module => ({ default: module.OutputSaveStatus })));
 import { browserDiagnosticHelp } from './runner/browser-diagnostic-help';
 import { MAX_FILES, MAX_FILE_BYTES, validPath, type Workspace } from './workspace';
 import { makeWorkspaceShareUrl, readSharedWorkspace } from './share-workspace';
@@ -171,6 +176,9 @@ export function App() {
   const [suiteReport, setSuiteReport] = useState<SuiteReport | null>(null);
   const [operation, setOperation] = useState<ConsoleMode>('run');
   const [result, setResult] = useState<(RunResult & { browserStats?: BrowserRunStats | null }) | null>(null);
+  const [outputManagementOpen, setOutputManagementOpen] = useState(false);
+  const outputSave = useRef<AbortController | null>(null);
+  const [outputSaveProgress, setOutputSaveProgress] = useState<{ written: number; total: number; finalizing: boolean } | null>(null);
   const [outputSearchOpen, setOutputSearchOpen] = useState(false);
   const [outputTableOpen, setOutputTableOpen] = useState(false);
   const [outputBaselineOpen, setOutputBaselineOpen] = useState(false);
@@ -570,6 +578,7 @@ export function App() {
   }
 
   function invalidateExecution() {
+    outputSave.current?.abort();
     setOutlineResult(null);
     setInspectionResult(null);
     setFolderPreview(null);
@@ -599,8 +608,9 @@ export function App() {
     setCapturedRun(null);
   }
 
-  // Component teardown must also stop an in-flight browser worker.
+  // Component teardown must also stop an in-flight browser worker or save.
   useEffect(() => () => {
+    outputSave.current?.abort();
     executionScope.current.invalidate();
     definitionScope.current.invalidate();
   }, []);
@@ -611,6 +621,7 @@ export function App() {
     // before React has committed the next disabled-button render.
     const execution = executionScope.current.start();
     if (!execution) return;
+    outputSave.current?.abort();
     // The new execution owns the single WASM slot; retire any pending lookup.
     definitionScope.current.invalidate();
     setRenameTarget(null);
@@ -1871,16 +1882,51 @@ export function App() {
     if (transcript === null) return;
     try {
       await navigator.clipboard.writeText(transcript);
-      setNotice('Copied the displayed compiler result. No source files or stdin were attached.');
+      setNotice('Copied the captured compiler result. No source files or stdin were attached.');
     } catch {
       setNotice('Clipboard access is unavailable. Use Download result instead.');
     }
   }
 
-  function downloadConsoleResult() {
-    const transcript = consoleTranscript(result, operation);
-    if (transcript === null) return;
-    const url = URL.createObjectURL(new Blob([transcript], { type: 'text/plain;charset=utf-8' }));
+  async function downloadConsoleResult() {
+    if (outputSave.current) return;
+    const parts = consoleTranscriptParts(result, operation);
+    if (parts === null) return;
+    const bytes = capturedTranscriptBytes(parts);
+    if (bytes === null) {
+      setNotice('Browser export limit exceeded. Use the Scarp CLI.');
+      return;
+    }
+    if (bytes > MAX_MEMORY_DOWNLOAD_BYTES) {
+      const picker = (window as Window & { showSaveFilePicker?: CapturePicker }).showSaveFilePicker;
+      if (!window.isSecureContext || typeof picker !== 'function') {
+        setNotice('Direct file saving is unavailable. No download started. Copy this capture or use the Scarp CLI.');
+        return;
+      }
+      const controller = new AbortController();
+      outputSave.current = controller;
+      setOutputSaveProgress({ written: 0, total: bytes, finalizing: false });
+      try {
+        // Invoke the picker in this gesture, without waiting for a lazy module.
+        const [{ saveCapturedTranscript }, handle] = await Promise.all([
+          import('./runner/output-management'), picker.call(window, CAPTURE_PICKER_OPTIONS),
+        ]);
+        await saveCapturedTranscript(parts, async () => handle, controller.signal,
+          (written, total, finalizing) => setOutputSaveProgress({ written, total, finalizing }));
+        setNotice('Saved the captured transcript.');
+      } catch (error) {
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+          setNotice('Save cancelled. No complete file was confirmed.');
+        } else {
+          setNotice('Save failed. Check the destination and free space.');
+        }
+      } finally {
+        outputSave.current = null;
+        setOutputSaveProgress(null);
+      }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([...parts], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'scarp-result.txt';
@@ -1888,7 +1934,7 @@ export function App() {
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice('Downloaded the displayed compiler result. No source files or stdin were attached.');
+    setNotice('Download requested. No source files or stdin were attached.');
   }
 
   async function share() {
@@ -1909,7 +1955,7 @@ export function App() {
   const browserHelp = result && !result.ok ? browserDiagnosticHelp(diagnostic?.code, operation) : null;
   const location = diagnostic?.primary;
   const errorText = diagnostic?.message || result?.error;
-  const transcriptAvailable = !running && consoleTranscript(result, operation) !== null;
+  const transcriptAvailable = !running && consoleTranscriptParts(result, operation) !== null;
 
   const commands: WorkspaceCommand[] = paletteOpen ? [
     { id: 'run', label: 'Run code', group: 'Execution', description: 'Execute with buffered program input', shortcut: 'Ctrl+Enter', disabled: running, invoke: () => void run() },
@@ -1968,7 +2014,7 @@ export function App() {
     { id: 'find-output', label: 'Find in output', group: 'Output', description: 'Search captured stdout and stderr without rerunning source', disabled: !result || (!result.stdout && !result.stderr), invoke: () => setOutputSearchOpen(true) },
     { id: 'inspect-output-table', label: 'Inspect output table', group: 'Output', description: 'Inspect captured JSON, CSV, TSV or JSON lines locally', disabled: !result || (!result.stdout && !result.stderr), invoke: () => setOutputTableOpen(true) },
     { id: 'compare-run-output', label: 'Compare Run output', group: 'Output', description: 'Pin output and compare later compiler Run results in tab memory', invoke: () => setOutputBaselineOpen(true) },
-    { id: 'download-result', label: 'Download result', group: 'Output', description: 'Download a local output transcript', disabled: !transcriptAvailable, invoke: downloadConsoleResult },
+    { id: 'download-result', label: 'Download result', group: 'Output', description: 'Download captured output', disabled: !transcriptAvailable || outputSaveProgress !== null, invoke: () => void downloadConsoleResult() },
     { id: 'clear-result', label: 'Clear output', group: 'Output', description: 'Clear result and cancel any active operation', invoke: invalidateExecution },
     { id: 'theme', label: dark ? 'Switch to light theme' : 'Switch to dark theme', group: 'View', description: 'Toggle the workspace appearance', invoke: () => setDark(value => !value) },
   ] : [];
@@ -2905,12 +2951,22 @@ export function App() {
                 <button type="button" onClick={() => void copyConsoleResult()}
                   disabled={!transcriptAvailable}
                   title="Copy the current output or diagnostic; no source files or stdin">Copy result</button>
-                <button type="button" onClick={downloadConsoleResult}
-                  disabled={!transcriptAvailable}
-                  title="Download the current output or diagnostic as UTF-8; no source files or stdin">Download result</button>
+                <button type="button" onClick={() => void downloadConsoleResult()}
+                  disabled={!transcriptAvailable || outputSaveProgress !== null}
+                  title="Download the captured UTF-8 transcript">Download result</button>
                 <button type="button" onClick={invalidateExecution}>Clear</button>
               </div>
             </div>
+            <details className="output-management" onToggle={event => setOutputManagementOpen(event.currentTarget.open)}>
+              <summary>Output management</summary>
+              {outputManagementOpen && <Suspense fallback={<p role="status">Loading output options…</p>}>
+                <OutputManagementPanel running={running} onRun={() => void run()} onNotice={setNotice}
+                  onCancel={invalidateExecution} />
+              </Suspense>}
+            </details>
+            {outputSaveProgress && <Suspense fallback={null}>
+              <OutputSaveStatus {...outputSaveProgress} onCancel={() => outputSave.current?.abort()} />
+            </Suspense>}
             {outputBaselineOpen && <Suspense fallback={
               <p className="project-search-status" role="status">Loading output comparison…</p>
             }>
@@ -2935,8 +2991,9 @@ export function App() {
                 <>
                   {result.ok && operation === 'verify' && <p className="terminal-muted">Static verification passed. Program statements were not executed.</p>}
                   {result.ok && operation === 'check' && <p className="terminal-muted">Checks passed. No program output was emitted.</p>}
-                  {result.stdout && <pre className="stdout">{result.stdout}</pre>}
-                  {result.stderr && <pre className="stderr">{result.stderr}</pre>}
+                  {result.ok && (result.stdout || result.stderr) && <Suspense fallback={<p role="status">Loading bounded preview…</p>}>
+                    <CapturedOutputPreview stdout={result.stdout} stderr={result.stderr} />
+                  </Suspense>}
                   {!result.ok && (
                     <div className="error-panel" role="alert">
                       <div className="error-title">
