@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 test('offers honest legacy refusal and keeps the full bounded output behind the preview', async ({ page }) => {
+  await page.route('**/compiler/scarp-managed-proof.wasm', route => route.abort());
   await page.goto('./#code=' + encodeURIComponent('repeat 1000 as index { print("नमस्ते 🧪"); }'));
   await page.getByText('Output management', { exact: true }).click();
   await page.getByRole('button', { name: 'Generate & Download TXT' }).click();

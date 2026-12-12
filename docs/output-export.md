@@ -46,5 +46,34 @@ much output arbitrary code will generate.
   arbitrary files, use origin storage quota as a proxy for disk, or make a
   browser result available in another session.
 
+### Optional managed JSPI build
+
+The normal published WASM remains buffered. A locally staged, exact matching
+managed WASM asset enables **Run with output choices** only in a secure browser
+with JSPI and the native file-picker API. The current experiment accepts one
+UTF-8 source file at most 32 KiB, no input or prompts, 64 MiB maximum WASM
+linear memory, 1,000,000 selected output statements, a finite work limit,
+and an 8 MiB experimental file limit. The browser cannot prove
+actual free disk space; a picker, destination, or write failure cannot report
+a completed file.
+
+At the bounded prefix threshold, the same Wasm execution pauses before its
+next output statement. **Generate & Download TXT** selects the destination in
+that action and writes the prefix from byte zero before resuming. Once a file
+is selected, the worker batches consecutive statements from the same stream
+into 32 KiB chunks (an individual complete statement can be up to 64 KiB),
+with at most one chunk waiting for its write receipt. **Keep
+limited preview** stops and labels the retained prefix incomplete. Standard
+Run/Check/Verify continue to use the original pinned bridge.
+
+For a private integration test, place the exact verified optional
+`scarp-managed-proof.wasm` asset (7,154,280 bytes, SHA-256
+`ebf45cee0250a5ea1013d1a19c01a2305ba740f418cb18abf894d45ffea2060d`)
+in `public/compiler/` and use
+`SCARP_TEST_JSPI=1` when running `managed-js-pi-output.spec.ts` under a
+supported Chromium. Those tests use a real OPFS file handle behind a test-only
+picker selector; the OS picker itself is not qualified by automation.
+Production optimization and hosted deployment are separate.
+
 See [streaming capability design](output-streaming-design.md) for the integration
 gates that a genuinely incremental browser execution would need to pass.

@@ -1,4 +1,4 @@
-# Future live-output capability (not implemented)
+# Live-output capability design and gated local prototype
 
 The Rust managed emitter and native CLI are not a browser transport. The
 currently reviewed WASM bridge calls the synchronous one-shot compiler and
@@ -54,5 +54,12 @@ real cancellation design; relying on SharedArrayBuffer/cross-origin isolation
 would need separate deployment authorization and should not be assumed on
 GitHub Pages.
 
-Today the only supported file writes here drain a **completed bounded
-capture**, not ongoing compiler generation.
+The default production bridge only drains a **completed bounded capture**,
+not ongoing compiler generation. The optional local path below is independent.
+
+A gated local JSPI prototype implements suspension and resumption of a complete
+managed output statement. It has no default WASM asset, does not change the
+official compiler pin, and remains unavailable when the picker or JSPI is
+missing. Production artifact construction, broader browser/native picker
+qualification, multi-file workspace support, and additional scale qualification
+are separate gates.

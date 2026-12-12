@@ -578,6 +578,7 @@ export function App() {
   }
 
   function invalidateExecution() {
+    setOutputManagementOpen(false);
     outputSave.current?.abort();
     setOutlineResult(null);
     setInspectionResult(null);
@@ -1916,7 +1917,7 @@ export function App() {
         setNotice('Saved the captured transcript.');
       } catch (error) {
         if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-          setNotice('Save cancelled. No complete file was confirmed.');
+          setNotice('Save cancelled.');
         } else {
           setNotice('Save failed. Check the destination and free space.');
         }
@@ -2950,17 +2951,18 @@ export function App() {
                 </button>
                 <button type="button" onClick={() => void copyConsoleResult()}
                   disabled={!transcriptAvailable}
-                  title="Copy the current output or diagnostic; no source files or stdin">Copy result</button>
+                  title="Copy captured output">Copy result</button>
                 <button type="button" onClick={() => void downloadConsoleResult()}
                   disabled={!transcriptAvailable || outputSaveProgress !== null}
                   title="Download the captured UTF-8 transcript">Download result</button>
                 <button type="button" onClick={invalidateExecution}>Clear</button>
               </div>
             </div>
-            <details className="output-management" onToggle={event => setOutputManagementOpen(event.currentTarget.open)}>
+            <details className="output-management" open={outputManagementOpen} onToggle={event => setOutputManagementOpen(event.currentTarget.open)}>
               <summary>Output management</summary>
               {outputManagementOpen && <Suspense fallback={<p role="status">Loading output options…</p>}>
-                <OutputManagementPanel running={running} onRun={() => void run()} onNotice={setNotice}
+                <OutputManagementPanel workspace={workspace} stdin={programInput} prompts={allowPrompts}
+                  running={running} onRun={() => void run()} onNotice={setNotice}
                   onCancel={invalidateExecution} />
               </Suspense>}
             </details>

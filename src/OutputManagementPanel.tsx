@@ -1,21 +1,26 @@
 import { useMemo } from 'react';
-import { OUTPUT_PREVIEW_BYTES, OUTPUT_PREVIEW_LINES, previewCapturedOutput, RUN_TO_FILE_UNAVAILABLE } from './runner/output-management';
+import { OUTPUT_PREVIEW_BYTES, OUTPUT_PREVIEW_LINES, previewCapturedOutput } from './runner/output-management';
 
-export function OutputManagementPanel({ running, onRun, onNotice, onCancel }: {
+import type { Workspace } from './workspace';
+import { ManagedOutputControls } from './ManagedOutputControls';
+
+export function OutputManagementPanel({ running, onRun, onNotice, onCancel, workspace, stdin, prompts }: {
   running: boolean;
+  workspace: Workspace;
+  stdin: string;
+  prompts: boolean;
   onRun: () => void;
   onNotice: (text: string) => void;
   onCancel: () => void;
 }) {
   return <>
-    <p>This compiler buffers program output. The browser cannot predict the size of arbitrary code
-      or save a live stream. The captured output limit is 1 MiB across both streams; execution also
-      has print and work limits.</p>
+    <p>The standard compiler buffers output. The browser cannot predict the output size of arbitrary code.
+      Standard Run has a 1 MiB capture ceiling plus print and work limits.</p>
     <p>Limited display shows up to {OUTPUT_PREVIEW_BYTES / 1024} KiB and {OUTPUT_PREVIEW_LINES} lines
       per stream. It never changes the captured bytes. A failed run has no captured partial output.</p>
     <div className="output-management-actions">
       <button type="button" onClick={onRun} disabled={running}>Display limited output</button>
-      <button type="button" onClick={() => onNotice(RUN_TO_FILE_UNAVAILABLE)}>Generate &amp; Download TXT</button>
+      <ManagedOutputControls {...{ workspace, stdin, prompts, running, onNotice }} />
       {running && <button type="button" onClick={() => {
         onCancel();
         onNotice('Execution cancelled. This buffered compiler does not retain a partial result.');
