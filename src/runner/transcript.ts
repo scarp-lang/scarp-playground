@@ -20,14 +20,14 @@ export function consoleOperationSubtitle(mode: ConsoleMode): string {
 /** Export only the visible result, never a workspace, source file, or stdin.
  * When both output streams exist, label them; their temporal order is unknown.
  */
-export function consoleTranscript(result: RunResult | null, mode: ConsoleMode): string | null {
+export function consoleTranscriptParts(result: RunResult | null, mode: ConsoleMode): readonly string[] | null {
   if (!result) return null;
   if (result.ok) {
     if (mode !== 'run') return null;
-    if (!result.stdout) return result.stderr || null;
-    if (!result.stderr) return result.stdout;
-    return 'stdout:\n' + result.stdout +
-      (result.stdout.endsWith('\n') ? '' : '\n') + 'stderr:\n' + result.stderr;
+    if (!result.stdout) return result.stderr ? [result.stderr] : null;
+    if (!result.stderr) return [result.stdout];
+    return ['stdout:\n', result.stdout, result.stdout.endsWith('\n') ? '' : '\n',
+      'stderr:\n', result.stderr];
   }
   const action = operationMetadata[mode].failure;
   const lines = [action + ' failed'];
@@ -46,6 +46,10 @@ export function consoleTranscript(result: RunResult | null, mode: ConsoleMode): 
     lines.push('Related: ' + note.message + (location ?
       ' (' + location.path + ':' + location.start.line + ':' + location.start.column + ')' : ''));
   }
-  return lines.join('\n') + '\n';
+  return lines.map(line => line + '\n');
 }
 
+
+export function consoleTranscript(result: RunResult | null, mode: ConsoleMode): string | null {
+  return consoleTranscriptParts(result, mode)?.join('') ?? null;
+}
