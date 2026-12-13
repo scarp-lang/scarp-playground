@@ -38,12 +38,18 @@ export type OutputSearchReport =
 type Match = Readonly<{ start: number; end: number }>;
 type Fold = { content: string; starts: number[]; ends: number[] };
 
+function foldScalar(scalar: string): string {
+  // Use context-free casing on both sides. Greek final sigma is the same
+  // letter for case-insensitive search, regardless of the query's position.
+  return scalar === '\u03C2' ? '\u03C3' : scalar.toLowerCase();
+}
+
 function fold(source: string): Fold {
   let content = '';
   const starts: number[] = [], ends: number[] = [];
   let offset = 0;
   for (const scalar of source) {
-    const lower = scalar.toLowerCase();
+    const lower = foldScalar(scalar);
     for (let i = 0; i < lower.length; i++) {
       starts.push(offset);
       ends.push(offset + scalar.length);
@@ -75,7 +81,7 @@ export function searchOutputLine(
   if (!query || limit < 1) return [];
   const mapping = caseSensitive ? null : fold(line);
   const haystack = mapping ? mapping.content : line;
-  const needle = caseSensitive ? query : query.toLowerCase();
+  const needle = caseSensitive ? query : Array.from(query, foldScalar).join('');
   if (!needle) return [];
   const matches: Match[] = [];
   for (let from = 0; from < haystack.length;) {

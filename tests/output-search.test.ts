@@ -35,6 +35,28 @@ describe('literal output search with safe Unicode coordinates', () => {
     expect(searchOutputLine('HELLO hello', 'HeLlO', true, false, 5)).toEqual([]);
   });
 
+  it('matches Greek final and medial sigma consistently in either case', () => {
+    const upper = '\u039F\u03A3';
+    const medial = '\u03BF\u03C3';
+    const final = '\u03BF\u03C2';
+    const line = [upper, medial, final, medial + '\u03B1'].join(' ');
+    for (const query of [upper, medial, final]) {
+      expect(searchOutputLine(line, query, false, true, 5)).toEqual([
+        { start: 0, end: 2 }, { start: 3, end: 5 }, { start: 6, end: 8 },
+      ]);
+    }
+    expect(searchOutputLine(line, upper, true, true, 5)).toEqual([
+      { start: 0, end: 2 },
+    ]);
+  });
+
+  it('preserves the original output and UTF-16 positions after sigma folding', () => {
+    const upper = '\u039F\u03A3';
+    const report = success('prefix\n\u{1F600} ' + upper, '', '\u03BF\u03C2', { wholeWord: true });
+    expect(report.hits.map(hit => [hit.line, hit.column, hit.endColumn, hit.match]))
+      .toEqual([[2, 4, 6, upper]]);
+  });
+
   it('supports Unicode whole-word boundaries in mixed-language output', () => {
     expect(searchOutputLine('foo foobar foo_bar foo', 'foo', false, true, 10)).toEqual([
       { start: 0, end: 3 }, { start: 19, end: 22 },
