@@ -99,10 +99,23 @@ export function TestCasePanel({
             <summary>Inspect captured input excerpt (may be sensitive)</summary>
             <pre>{capture.preview.inputExcerpt || '(empty input)'}</pre>
           </details>
-          <details>
-            <summary>Inspect expected output / diagnostic excerpt</summary>
-            <pre>{capture.preview.expectedExcerpt || '(empty output)'}</pre>
-          </details>
+          {capture.preview.kind === 'output' ? (
+            <>
+              <details>
+                <summary>Inspect expected stdout excerpt</summary>
+                <pre>{capture.preview.stdoutExcerpt || '(empty stdout)'}</pre>
+              </details>
+              <details>
+                <summary>Inspect expected stderr excerpt</summary>
+                <pre>{capture.preview.stderrExcerpt || '(empty stderr)'}</pre>
+              </details>
+            </>
+          ) : (
+            <details>
+              <summary>Inspect expected diagnostic excerpt</summary>
+              <pre>{capture.preview.diagnosticExcerpt}</pre>
+            </details>
+          )}
           <div className="test-case-actions">
             <button type="button" className="button-primary" disabled={busy}
               onClick={applyCapture}>Add reviewed captured test</button>

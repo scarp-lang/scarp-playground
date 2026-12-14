@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('a successful real Run can become an exact output regression test', async ({ page }) => {
-  await page.goto('./#code=' + encodeURIComponent('print("captured result");\n'));
+  await page.goto('./#code=' + encodeURIComponent('print("captured result"); eprint("captured warning");\n'));
   await page.getByRole('button', { name: 'Test cases' }).click();
   const panel = page.getByRole('region', { name: 'Program test cases' });
   const capture = panel.getByLabel('Capture last program run');
@@ -16,6 +16,10 @@ test('a successful real Run can become an exact output regression test', async (
   const preview = capture.getByLabel('Captured Run preview');
   await expect(preview).toContainText('Captured run 1');
   await expect(preview).toContainText('expected bytes');
+  await preview.getByText('Inspect expected stdout excerpt', { exact: true }).click();
+  await expect(preview.getByText('captured result', { exact: true })).toBeVisible();
+  await preview.getByText('Inspect expected stderr excerpt', { exact: true }).click();
+  await expect(preview.getByText('captured warning', { exact: true })).toBeVisible();
   page.once('dialog', dialog => void dialog.accept());
   await preview.getByRole('button', { name: 'Add reviewed captured test' }).click();
   await expect(panel).toContainText('2 / 8 cases');
