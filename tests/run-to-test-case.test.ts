@@ -108,6 +108,9 @@ describe('reviewed regression test case creation', () => {
       expected: { kind: 'output', stdout: 'Hello\n', stderr: 'warning\n' },
     });
     expect(result.preview.kind).toBe('output');
+    expect(result.preview.stdoutExcerpt).toBe('Hello\n');
+    expect(result.preview.stderrExcerpt).toBe('warning\n');
+    expect(result.preview.diagnosticExcerpt).toBe('');
     expect(result.preview.sourceFiles).toBe(2);
   });
 
@@ -117,6 +120,9 @@ describe('reviewed regression test case creation', () => {
     if (!result.ok) return;
     expect(result.cases.at(-1)?.expected).toEqual({ kind: 'diagnostic', code: 'E0085' });
     expect(result.preview.diagnosticCode).toBe('E0085');
+    expect(result.preview.diagnosticExcerpt).toBe('E0085: compiler error');
+    expect(result.preview.stdoutExcerpt).toBe('');
+    expect(result.preview.stderrExcerpt).toBe('');
   });
 
   it('rejects uncoded operational failures that cannot form reliable compiler tests', () => {
@@ -191,7 +197,7 @@ describe('reviewed regression test case creation', () => {
     const result = previewRunAsTestCase(source, [newTestCase()], captured);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.preview.inputExcerpt.length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES + 1);
+      expect(new TextEncoder().encode(result.preview.inputExcerpt).length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES);
       expect(result.cases[1].stdin).toBe('😀'.repeat(300));
     }
   });
@@ -200,20 +206,48 @@ describe('reviewed regression test case creation', () => {
     const result = preview(passed('x'.repeat(1500)));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.preview.expectedExcerpt.length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES + 1);
+    expect(new TextEncoder().encode(result.preview.stdoutExcerpt).length).toBe(MAX_CAPTURE_REVIEW_BYTES);
     const expected = result.cases[1].expected;
     expect(expected.kind).toBe('output');
     if (expected.kind === 'output') expect(expected.stdout.length).toBe(1500);
   });
 
-  it('never stores source files or stdio in preview metadata', () => {
+  it('keeps a UTF-8 excerpt at the exact byte limit without adding an ellipsis', () => {
+    const text = 'é'.repeat(MAX_CAPTURE_REVIEW_BYTES / 2);
+    const result = preview(passed('', text));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.preview.stderrExcerpt).toBe(text);
+    expect(result.preview.stdoutExcerpt).toBe('');
+    expect(result.preview.expectedBytes).toBe(MAX_CAPTURE_REVIEW_BYTES);
+  });
+
+  it('does not split a scalar when truncating either stream or the input', () => {
+    const prefix = 'a'.repeat(MAX_CAPTURE_REVIEW_BYTES - 4);
+    const original = prefix + '😀\u20ac\r\n';
+    const source = workspace();
+    const captured = makeCapturedRun(source, original, false, passed(original, original));
+    const result = previewRunAsTestCase(source, [newTestCase()], captured);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    for (const text of [result.preview.stdoutExcerpt, result.preview.stderrExcerpt,
+      result.preview.inputExcerpt]) {
+      expect(text).toBe(prefix + '…');
+      expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(MAX_CAPTURE_REVIEW_BYTES);
+    }
+    expect(result.cases[1]).toMatchObject({
+      stdin: original, expected: { kind: 'output', stdout: original, stderr: original },
+    });
+  });
+
+  it('keeps source files out of the excerpt-only preview', () => {
     const result = preview();
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(Object.keys(result.preview).sort()).toEqual([
-      'diagnosticCode', 'expectedBytes', 'expectedExcerpt',
+      'diagnosticCode', 'diagnosticExcerpt', 'expectedBytes',
       'inputBytes', 'inputExcerpt', 'kind', 'name',
-      'promptsAllowed', 'sourceFiles',
+      'promptsAllowed', 'sourceFiles', 'stderrExcerpt', 'stdoutExcerpt',
     ]);
     expect(JSON.stringify(result.preview)).not.toContain('pub bind value = 1');
   });
