@@ -27,18 +27,28 @@ export type RunCapturePreview = Readonly<{
   sourceFiles: number;
   promptsAllowed: boolean;
   inputExcerpt: string;
-  expectedExcerpt: string;
+  stdoutExcerpt: string;
+  stderrExcerpt: string;
+  diagnosticExcerpt: string;
 }>;
 export type RunCapturePlan = { ok: true; cases: TestCase[]; preview: RunCapturePreview } |
   { ok: false; error: string };
 
 function invalid(error: string): RunCapturePlan { return { ok: false, error }; }
 
+// All callers supply validated Unicode. Budget the ellipsis as well as the
+// excerpt, and never cut a multibyte scalar in half.
 function excerpt(value: string): string {
-  if (value.length <= MAX_CAPTURE_REVIEW_BYTES) return value;
-  let end = MAX_CAPTURE_REVIEW_BYTES;
-  const code = value.charCodeAt(end - 1);
-  if (code >= 0xd800 && code <= 0xdbff) end--;
+  if (isUtf8Text(value, MAX_CAPTURE_REVIEW_BYTES)) return value;
+  let end = 0;
+  let remaining = MAX_CAPTURE_REVIEW_BYTES - 3; // UTF-8 width of '…'
+  for (const scalar of value) {
+    const point = scalar.codePointAt(0)!;
+    const width = point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (width > remaining) break;
+    remaining -= width;
+    end += scalar.length;
+  }
   return value.slice(0, end) + '…';
 }
 
@@ -60,11 +70,13 @@ export function makeCapturedRun(
   source: Workspace, stdin: string, allowPrompts: boolean, result: RunResult,
 ): CapturedRun | null {
   if (validateWorkspace(source) || !isUtf8Text(stdin, MAX_PROGRAM_INPUT_BYTES) ||
-      typeof allowPrompts !== 'boolean' || !validatedRunResult(result)) return null;
+      typeof allowPrompts !== 'boolean') return null;
+  const validated = validatedRunResult(result);
+  if (!validated) return null;
   return {
     workspace: { entry: source.entry, files: { ...source.files } },
     stdin, allowPrompts,
-    result: validatedRunResult(result)!,
+    result: validated,
   };
 }
 
@@ -96,18 +108,20 @@ export function previewRunAsTestCase(
   if (!name) return invalid('No unique captured Run test case name is available.');
 
   let expected: TestCase['expected'];
-  let expectedPreview = '';
+  let diagnosticText = '';
   if (response.ok) {
     if (!isUtf8Text(response.stdout, MAX_EXPECTED_OUTPUT_BYTES) ||
         !isUtf8Text(response.stderr, MAX_EXPECTED_OUTPUT_BYTES)) {
       return invalid('Captured output is too large for an exact 16 KiB test expectation.');
     }
     expected = { kind: 'output', stdout: response.stdout, stderr: response.stderr };
-    expectedPreview = response.stdout || response.stderr;
   } else if (response.diagnostic && typeof response.diagnostic.code === 'string' &&
       /^E[0-9]{4}$/.test(response.diagnostic.code)) {
     expected = { kind: 'diagnostic', code: response.diagnostic.code };
-    expectedPreview = response.diagnostic.code + ': ' + response.diagnostic.message;
+    diagnosticText = response.diagnostic.code + ': ' + response.diagnostic.message;
+    if (!measureUtf8(diagnosticText, Number.MAX_SAFE_INTEGER).ok) {
+      return invalid('Captured preview contains invalid Unicode.');
+    }
   } else {
     return invalid('Only successful outputs or compiler-coded diagnostics can become test cases.');
   }
@@ -117,8 +131,6 @@ export function previewRunAsTestCase(
   };
   const next = validateTestCases([...existing.cases, item]);
   if (!next.ok) return invalid(next.error);
-  const measured = measureUtf8(expectedPreview, Number.MAX_SAFE_INTEGER);
-  if (!measured.ok) return invalid('Captured preview contains invalid Unicode.');
   const expectedBytes = expected.kind === 'output'
     ? new TextEncoder().encode(expected.stdout).byteLength +
       new TextEncoder().encode(expected.stderr).byteLength
@@ -134,7 +146,9 @@ export function previewRunAsTestCase(
       sourceFiles: Object.keys(workspace.files).length,
       promptsAllowed: item.allowPrompts,
       inputExcerpt: excerpt(item.stdin),
-      expectedExcerpt: excerpt(expectedPreview),
+      stdoutExcerpt: expected.kind === 'output' ? excerpt(expected.stdout) : '',
+      stderrExcerpt: expected.kind === 'output' ? excerpt(expected.stderr) : '',
+      diagnosticExcerpt: excerpt(diagnosticText),
     },
   };
 }
