@@ -4,12 +4,49 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://scarp-lang.github.io/scarp-playground/" />
     <meta name="theme-color" content="#0b1020" />
-    <meta name="description" content="Write and run Scarp programs in your browser with the official Rust compiler." />
-    <title>Scarp Playground</title>
+    <title>Scarp Playground · Try the Scarp Programming Language</title>
+    <meta
+      name="description"
+      content="Try the Scarp Programming Language in your browser. Write and run examples with the experimental Rust interpreter compiled to WebAssembly."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Scarp Programming Language" />
+    <meta property="og:title" content="Scarp Playground · Try the Scarp Programming Language" />
+    <meta property="og:url" content="https://scarp-lang.github.io/scarp-playground/" />
+    <meta
+      property="og:description"
+      content="Try the Scarp Programming Language in your browser. Write and run examples with the experimental Rust interpreter compiled to WebAssembly."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Scarp Playground · Try the Scarp Programming Language" />
+    <meta
+      name="twitter:description"
+      content="Try the Scarp Programming Language in your browser. Write and run examples with the experimental Rust interpreter compiled to WebAssembly."
+    />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="playground-start" aria-labelledby="playground-start-title">
+        <h1 id="playground-start-title">Scarp Playground</h1>
+        <p>
+          Explore the Scarp Programming Language and run examples in your browser with the Rust
+          interpreter compiled to WebAssembly. This experimental preview does not generate native
+          executables or provide the desktop command-line tools.
+        </p>
+        <noscript>
+          <p>The editor needs JavaScript and WebAssembly. The learning resources below still work.</p>
+        </noscript>
+        <nav aria-label="Scarp learning resources">
+          <ul>
+            <li><a href="https://scarp-lang.github.io/scarp-docs/">Scarp documentation</a></li>
+            <li><a href="https://scarp-lang.github.io/scarp-by-example/">Scarp by Example</a></li>
+            <li><a href="https://github.com/scarp-lang/scarp-playground">Playground source code</a></li>
+          </ul>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
