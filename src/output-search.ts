@@ -59,9 +59,19 @@ function wordCharacter(character: string | undefined): boolean {
 }
 
 function wholeWord(source: string, start: number, end: number): boolean {
-  const before = start ? [...source.slice(0, start)].at(-1) : undefined;
-  const after = end < source.length ? [...source.slice(end)][0] : undefined;
-  return !wordCharacter(before) && !wordCharacter(after);
+  // Only the adjacent Unicode scalars affect a word boundary. Avoid copying
+  // the whole prefix and suffix for every candidate on a large output line.
+  let before: string | undefined;
+  if (start > 0) {
+    const last = source.charCodeAt(start - 1);
+    const previous = source.charCodeAt(start - 2);
+    const width = last >= 0xdc00 && last <= 0xdfff &&
+        previous >= 0xd800 && previous <= 0xdbff ? 2 : 1;
+    before = source.slice(start - width, start);
+  }
+  const after = source.codePointAt(end);
+  return !wordCharacter(before) &&
+    !wordCharacter(after === undefined ? undefined : String.fromCodePoint(after));
 }
 
 /**
