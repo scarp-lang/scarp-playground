@@ -53,6 +53,11 @@ import type { RunHistoryEntry } from './run-history';
 import type { CapturedRun } from './run-to-test-case';
 import type { OutputBaseline } from './output-baseline';
 import type { PreflightSnapshot } from './project-preflight';
+import type { WorkspaceReviewChoices, WorkspaceReviewPlan } from './workspace-review/plan';
+import type { ScenarioProgress, ScenarioRunPlan, ScenarioRunReport } from './scenario-lab/runner';
+import type { ReductionProgress, ReductionResult } from './scenario-lab/reduce-input';
+const ScenarioLabPanel = lazy(() => import('./scenario-lab/ScenarioLabPanel').then(module => ({ default: module.ScenarioLabPanel })));
+const WorkspaceReviewPanel = lazy(() => import('./workspace-review/WorkspaceReviewPanel').then(module => ({ default: module.WorkspaceReviewPanel })));
 const RunHistoryPanel = lazy(() => import('./RunHistoryPanel').then(module => ({ default: module.RunHistoryPanel })));
 const TestCasePanel = lazy(() => import('./TestCasePanel').then(module => ({ default: module.TestCasePanel })));
 const InputPresetsPanel = lazy(() => import('./InputPresetsPanel').then(module => ({ default: module.InputPresetsPanel })));
@@ -197,6 +202,9 @@ export function App() {
   const [importRepairOpen, setImportRepairOpen] = useState(false);
   const [selectiveReplaceOpen, setSelectiveReplaceOpen] = useState(false);
   const [sourceFileCompareOpen, setSourceFileCompareOpen] = useState(false);
+  const [workspaceReviewOpen, setWorkspaceReviewOpen] = useState(false);
+  const [scenarioLabOpen, setScenarioLabOpen] = useState(false);
+  const scenarioExecution = useRef<ActiveExecution | null>(null);
   const [workspaceBudgetOpen, setWorkspaceBudgetOpen] = useState(false);
   const [preflightOpen, setPreflightOpen] = useState(false);
   const [preflightBaseline, setPreflightBaseline] = useState<PreflightSnapshot | null>(null);
@@ -441,6 +449,47 @@ export function App() {
     setNotice('Preview only: no project files have been changed or executed.');
   }
 
+  async function applyWorkspaceReview(
+    plan: WorkspaceReviewPlan, choices: WorkspaceReviewChoices, acknowledged: boolean,
+  ): Promise<{ ok: boolean; message: string }> {
+    const before = currentWorkspace.current;
+    const { previewWorkspaceReview } = await import('./workspace-review/inspection');
+    if (currentWorkspace.current !== before) {
+      return { ok: false, message: 'The source changed while checking the review. No edits were made.' };
+    }
+    const result = previewWorkspaceReview(before, plan, choices);
+    if (!result.ok) return { ok: false, message: result.error };
+    if (result.value.requiresAcknowledgement && !acknowledged) {
+      return { ok: false, message: 'Review the advisory impact before applying these changes.' };
+    }
+    const applied = result.value.applied;
+    if (!applied.changedPaths.length && !applied.entryChanged) {
+      return { ok: false, message: 'There are no selected source or entrypoint changes to apply.' };
+    }
+    if (!window.confirm('Apply the selected local review to ' + applied.changedPaths.length +
+      ' changed source file(s)' + (applied.entryChanged ? ' and the entrypoint' : '') +
+      '? This does not run or share your code. Undo bulk change can reverse it.')) {
+      return { ok: false, message: 'Cancelled. Current sources were preserved.' };
+    }
+    if (currentWorkspace.current !== before) {
+      return { ok: false, message: 'The workspace changed during confirmation. No edits were made.' };
+    }
+    const previousFile = currentActiveFile.current;
+    const next = applied.workspace;
+    const undo: BulkEditUndo = {
+      before, after: next, label: 'workspace review', restoreActiveFile: previousFile,
+    };
+    invalidateExecution();
+    currentWorkspace.current = next;
+    setWorkspace(next);
+    setActiveFile(Object.hasOwn(next.files, previousFile) ? previousFile : next.entry);
+    setLastBulkEdit(undo);
+    setEditorSession(value => value + 1);
+    const message = 'Applied a reviewed change set. Undo bulk change restores the previous sources.';
+    setNotice(message);
+    return { ok: true, message };
+  }
+
   function applyProjectReplacement() {
     if (!replacePreview || workspace !== replacePreview.snapshot) {
       setReplacePreview(null);
@@ -674,6 +723,81 @@ export function App() {
       if (executionScope.current.finish(execution)) setRunning(false);
     }
   }, [workspace, programInput, allowPrompts, navigateSource]);
+
+  function stopScenarioLab() {
+    const scenario = scenarioExecution.current;
+    if (scenario && executionScope.current.isCurrent(scenario)) invalidateExecution();
+  }
+
+  async function executeScenarioLab(
+    plan: ScenarioRunPlan, progress: (state: ScenarioProgress) => void,
+  ): Promise<ScenarioRunReport | null> {
+    if (!sameWorkspaceContents(currentWorkspace.current, plan.candidate)) return null;
+    const execution = executionScope.current.start();
+    if (!execution) return null;
+    scenarioExecution.current = execution;
+    definitionScope.current.invalidate();
+    setRenameTarget(null);
+    setRenamePreview(null);
+    setRenameBusy(false);
+    setReferenceResult(null);
+    setSelectedReferenceIndex(-1);
+    setCapturedRun(null);
+    setResult(null);
+    setNotice(null);
+    setOperation('run');
+    setRunning(true);
+    try {
+      const { runScenarioMatrix } = await import('./scenario-lab/runner');
+      if (!executionScope.current.isCurrent(execution)) return null;
+      return await runScenarioMatrix(plan,
+        (source, signal, stdin, prompts) => runWorkspace(source, signal, stdin, prompts),
+        execution.controller.signal,
+        next => {
+          if (executionScope.current.isCurrent(execution)) progress(next);
+        });
+    } finally {
+      if (scenarioExecution.current === execution) scenarioExecution.current = null;
+      if (executionScope.current.finish(execution)) setRunning(false);
+    }
+  }
+
+  async function executeScenarioReduction(
+    plan: ScenarioRunPlan,
+    report: ScenarioRunReport,
+    caseId: string,
+    progress: (value: ReductionProgress) => void,
+  ): Promise<ReductionResult | null> {
+    const current = currentWorkspace.current;
+    if (!sameWorkspaceContents(current, plan.candidate)) return null;
+    const execution = executionScope.current.start();
+    if (!execution) return null;
+    scenarioExecution.current = execution;
+    definitionScope.current.invalidate();
+    setResult(null);
+    setCapturedRun(null);
+    setNotice(null);
+    setOperation('run');
+    setRunning(true);
+    try {
+      const [{ reduceScenarioInput }, { runScenarioMatrix }] = await Promise.all([
+        import('./scenario-lab/reduce-input'), import('./scenario-lab/runner'),
+      ]);
+      if (!executionScope.current.isCurrent(execution) || currentWorkspace.current !== current) return null;
+      return await reduceScenarioInput(
+        plan, report, caseId,
+        (trial, signal) => runScenarioMatrix(trial,
+          (source, inner, stdin, prompts) => runWorkspace(source, inner, stdin, prompts), signal),
+        execution.controller.signal,
+        value => {
+          if (executionScope.current.isCurrent(execution)) progress(value);
+        },
+      );
+    } finally {
+      if (scenarioExecution.current === execution) scenarioExecution.current = null;
+      if (executionScope.current.finish(execution)) setRunning(false);
+    }
+  }
 
   async function runSuite(kind: 'manual' | 'challenge' = 'manual') {
     const cases = kind === 'challenge' ? activeChallenge?.cases : testCases;
@@ -1931,6 +2055,7 @@ export function App() {
     { id: 'outline', label: 'Source outline', group: 'Navigation', description: 'Inspect declarations with the Scarp parser', invoke: () => setOutlineOpen(true) },
     { id: 'inspection', label: 'Compiler module inspection', group: 'Navigation', description: 'Inspect resolved modules and signatures', invoke: () => setInspectionOpen(true) },
     { id: 'tests', label: 'Open test cases', group: 'Execution', description: 'Configure and run independent input/output cases', invoke: () => setTestCasesOpen(true) },
+    { id: 'scenario-lab', label: 'Open Scenario Lab', group: 'Execution', description: 'Compare two exact workspace revisions under the same buffered inputs', invoke: () => setScenarioLabOpen(true) },
     { id: 'run-history', label: 'Browser run history', group: 'Execution', description: 'View source-free Run, Check and Verify timing metadata', invoke: () => setRunHistoryOpen(true) },
     { id: 'input-presets', label: 'Buffered input presets', group: 'Execution', description: 'Capture or load source-independent Run input configurations', invoke: () => setInputPresetsOpen(true) },
     { id: 'quick-open', label: 'Quick open file', group: 'Navigation', description: 'Search workspace source paths', shortcut: 'Ctrl+P', invoke: () => { setQuickOpenPrefill(''); setQuickOpen(true); } },
@@ -1944,6 +2069,7 @@ export function App() {
     { id: 'batch-scaffold', label: 'Batch source scaffold', group: 'Project', description: 'Preview creation of several new local Scarp files with atomic undo', invoke: () => setBatchScaffoldOpen(true) },
     { id: 'selective-replace', label: 'Selective replace', group: 'Project', description: 'Choose and preview exact literal occurrences across source files', invoke: () => setSelectiveReplaceOpen(true) },
     { id: 'source-file-compare', label: 'Compare Scarp files', group: 'Navigation', description: 'Read-only bounded line comparison of two local source files', invoke: () => setSourceFileCompareOpen(true) },
+    { id: 'workspace-review', label: 'Review workspace changes', group: 'Project', description: 'Create, inspect and apply source-only change reviews locally', invoke: () => setWorkspaceReviewOpen(true) },
     { id: 'workspace-budget', label: 'Workspace source budget', group: 'Project', description: 'Measure exact source bytes, import edges, line counts, and browser file quotas', invoke: () => setWorkspaceBudgetOpen(true) },
     { id: 'project-preflight', label: 'Project preflight', group: 'Project', description: 'Review local import, security and workspace readiness findings', invoke: () => setPreflightOpen(true) },
     { id: 'save', label: 'Save locally', group: 'Project', description: 'Opt into source-only browser storage', shortcut: 'Ctrl+S', invoke: enableLocalSaving },
@@ -2228,6 +2354,14 @@ export function App() {
               onNavigate={navigateToSourceHygiene} onClose={() => setHygieneOpen(false)} />
           </Suspense>}
 
+          {scenarioLabOpen && <Suspense fallback={<p className="project-search-status" role="status">Loading Scenario Lab.</p>}>
+            <ScenarioLabPanel workspace={workspace} activeFile={activeFile}
+              checkpoint={sourceCheckpoint} compilerBusy={running || suiteRunning}
+              input={programInput} allowPrompts={allowPrompts} existingCases={testCases}
+              onExecute={executeScenarioLab} onReduce={executeScenarioReduction} onStop={stopScenarioLab}
+              onClose={() => { stopScenarioLab(); setScenarioLabOpen(false); }} />
+          </Suspense>}
+
           {runHistoryOpen && <Suspense fallback={<p className="project-search-status" role="status">Loading run history…</p>}>
             <RunHistoryPanel entries={runHistory} onClear={() => setRunHistory([])}
               onClose={() => setRunHistoryOpen(false)} />
@@ -2339,6 +2473,13 @@ export function App() {
             <WorkspaceBudgetPanel workspace={workspace}
               onNavigate={(path, line, column) => jumpToSearchHit({ path, line, column, preview: '' })}
               onClose={() => setWorkspaceBudgetOpen(false)} />
+          </Suspense>}
+
+          {workspaceReviewOpen && <Suspense fallback={<p className="project-search-status" role="status">Loading workspace review.</p>}>
+            <WorkspaceReviewPanel workspace={workspace} activeFile={activeFile}
+              busy={running || suiteRunning} checkpoint={sourceCheckpoint}
+              onNavigate={(path, line) => jumpToSearchHit({ path, line, column: 1, preview: '' })}
+              onApply={applyWorkspaceReview} onClose={() => setWorkspaceReviewOpen(false)} />
           </Suspense>}
 
           {sourceFileCompareOpen && <Suspense fallback={<p className="project-search-status" role="status">Loading source comparison…</p>}>
