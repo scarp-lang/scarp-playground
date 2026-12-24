@@ -481,3 +481,5 @@ Use **F2** or **Rename symbol** to review complete, compiler-validated
 before/after changed lines across indexed `.srp` modules, then explicitly
 apply the verified edits.
 See [docs/symbol-rename.md](docs/symbol-rename.md).
+
+See [desktop compiler rollout and the browser pin](docs/native-compiler-rollout.md) before comparing the Playground with a terminal prerelease.
