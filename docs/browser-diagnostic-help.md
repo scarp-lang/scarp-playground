@@ -17,3 +17,14 @@ Generic specialization limits are compile-time limits; lowering browser runtime
 work does not resolve them. The code alone does not identify which compiler
 budget failed. This mapping is checked against the published compiler commit
 `44a3bb0a91e67570e46ce058a3f6211f8e5db0f5`.
+
+## Comparing browser and desktop diagnostics
+
+The Playground's embedded compiler is still pinned by [compiler-compatibility.json](../compiler-compatibility.json). The [desktop alpha.9 prerelease](https://github.com/scarp-lang/scarp/releases/tag/v0.0.8-alpha.9) is a separate download; published CLI output does not prove the browser bundle has changed.
+
+1. In the browser, run **Check** to isolate a parse or type error. Use **Run** to reproduce a runtime condition with the same input.
+2. Keep the first error code and the relevant source. In desktop alpha.9, use `scarp verify --diagnostic-format=json file.srp` for the static check or `scarp exec --diagnostic-format=json file.srp` for the run.
+3. Compare the code and the cited source range, not the visual excerpt. Terminal color, excerpt formatting, CLI options, filesystem access and the exact compiler build may differ.
+4. For a report, include the Playground compiler pin, desktop `scarp --version`, minimal source, and mode. Remove private paths and input before sharing.
+
+Matching error codes are useful evidence, not proof of complete cross-version parity.
