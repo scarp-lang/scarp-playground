@@ -48,6 +48,26 @@ if true or 1 / 0 == 0 {
     },
   },
   {
+    title: 'Safe integer division',
+    description: 'Use the supplied integer input and guard division by zero',
+    entry: 'main.srp',
+    stdin: '20\n4\n',
+    allowPrompts: true,
+    files: {
+      'main.srp': `bind numerator = input_integer("Numerator: ");
+bind denominator = input_integer("Denominator: ");
+
+// Keep the result branches the same type. Only the chosen branch is evaluated.
+bind result = if denominator == 0 {
+    "Cannot divide by zero."
+} else {
+    integer_to_text(numerator / denominator)
+};
+print(result);
+`,
+    },
+  },
+  {
     title: 'While loops',
     description: 'Mutate a counter; use break and continue',
     entry: 'main.srp',

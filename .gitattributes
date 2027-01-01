@@ -1,0 +1,4 @@
+# These compiler fixtures are compared byte-for-byte in tests. Use the canonical LF bytes on Windows too.
+bridge/tests/fixtures/**/*.srp text eol=lf
+bridge/tests/fixtures/**/*.stdout text eol=lf
+bridge/tests/fixtures/**/*.stdin text eol=lf

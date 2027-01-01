@@ -109,8 +109,16 @@ describe('shipped compiler-backed learning examples', () => {
     expect(readFileSync(new URL(
       '../bridge/tests/fixtures/alpha17/boolean_prompt.stdout', import.meta.url,
     ), 'utf8')).toBe("Continue (true/false)? Continue (true/false)? Continuing\nStopped\n");
-    expect(examples.filter((item) => item.allowPrompts === true))
-      .toEqual([sample]);
+  });
+
+  it('opts in only the reviewed buffered-prompt examples', () => {
+    const division = examples.find((item) => item.title === 'Safe integer division');
+    expect(division?.entry).toBe('main.srp');
+    expect(division?.stdin).toBe('20\n4\n');
+    expect(division?.files['main.srp']).toContain('input_integer(');
+    expect(division?.files['main.srp']).toContain('integer_to_text(');
+    expect(examples.filter((item) => item.allowPrompts === true).map((item) => item.title).sort())
+      .toEqual(['Safe integer division', 'Typed Boolean prompts']);
   });
 
   it('ships the released alpha.8 assertion fixture with no obsolete prerelease caveat', () => {

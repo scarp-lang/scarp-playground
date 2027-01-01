@@ -2037,8 +2037,9 @@ export function App() {
           <div className="sidebar-bottom">
             <div className="section-label">COMPATIBILITY</div>
             <strong>Scarp v{compilerCompatibility.version}</strong>
-            <p>Compiler source pinned to release commit {compilerCompatibility.commit.slice(0, 7)}. Code runs locally inside a disposable Web Worker.</p>
-            <a href={compilerCompatibility.releaseUrl} target="_blank" rel="noreferrer">Compiler release notes ↗</a>
+            <p>Browser compiler pinned to {compilerCompatibility.commit.slice(0, 7)}. It runs locally in WebAssembly; desktop releases are updated separately.</p>
+            <a href={compilerCompatibility.releaseUrl} target="_blank" rel="noreferrer">Compiler release notes (browser pin) ↗</a>
+            <p><a href="https://github.com/scarp-lang/scarp/releases" target="_blank" rel="noreferrer">Desktop compiler releases ↗</a></p>
           </div>
         </aside>
 
