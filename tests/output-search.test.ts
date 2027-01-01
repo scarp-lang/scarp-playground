@@ -43,6 +43,22 @@ describe('literal output search with safe Unicode coordinates', () => {
       .toEqual([{ start: 0, end: 6 }]);
   });
 
+  it('uses only the adjacent Unicode scalar to decide a word boundary', () => {
+    const letter = '\u{10400}';
+    const emoji = '\u{1F600}';
+    expect(searchOutputLine(letter + 'x x' + letter, 'x', true, true, 10)).toEqual([]);
+    expect(searchOutputLine(emoji + 'x' + emoji, 'x', true, true, 10))
+      .toEqual([{ start: 2, end: 3 }]);
+    expect(searchOutputLine('x\u0301 x', 'x', true, true, 10))
+      .toEqual([{ start: 3, end: 4 }]);
+  });
+
+  it('finds the only whole-word hit after many embedded occurrences', () => {
+    const prefix = 'ax '.repeat(4_000);
+    expect(searchOutputLine(prefix + 'x', 'x', true, true, 10))
+      .toEqual([{ start: prefix.length, end: prefix.length + 1 }]);
+  });
+
   it('preserves Monaco UTF-16 positions when searching emoji output', () => {
     expect(searchOutputLine('a😀b😀c', '😀', true, false, 10)).toEqual([
       { start: 1, end: 3 }, { start: 4, end: 6 },
